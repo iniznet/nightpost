@@ -484,6 +484,9 @@ func migrate(db *sql.DB) error {
 	detail TEXT NOT NULL DEFAULT '',
 	created_at INTEGER NOT NULL)`},
 		{"idx_admin_actions", `CREATE INDEX IF NOT EXISTS idx_admin_actions ON admin_actions(created_at DESC)`},
+		// S6: the issue timeline reads one target, newest first. Triage volume is
+		// human, so this index never touches the ingest write path.
+		{"idx_admin_actions_target", `CREATE INDEX IF NOT EXISTS idx_admin_actions_target ON admin_actions(target, created_at DESC)`},
 	} {
 		if _, err := db.Exec(m.stmt); err != nil {
 			// Idempotent: only "already applied" failures may pass through.

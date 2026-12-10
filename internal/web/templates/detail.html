@@ -18,9 +18,9 @@
   {{if eq .Issue.Type "error"}}
   {{if .Issue.Resolved}}
   <span class="badge ok">resolved</span>
-  {{if .CanWrite}}<form class="inline" method="post" action="/issues/{{.Issue.ID}}/reopen"><input type="hidden" name="from" value="{{.BackPath}}"><button>Reopen</button></form>{{end}}
+  {{if .CanTriage}}<form class="inline" method="post" action="/issues/{{.Issue.ID}}/reopen"><input type="hidden" name="from" value="{{.BackPath}}"><input type="text" name="note" maxlength="2000" placeholder="why reopen (optional)" aria-label="Reopen note"><button>Reopen</button></form>{{end}}
   {{else}}
-  {{if .CanWrite}}<form class="inline" method="post" action="/issues/{{.Issue.ID}}/resolve"><input type="hidden" name="from" value="{{.BackPath}}"><button>Resolve</button></form>{{end}}
+  {{if .CanTriage}}<form class="inline" method="post" action="/issues/{{.Issue.ID}}/resolve"><input type="hidden" name="from" value="{{.BackPath}}"><input type="text" name="note" maxlength="2000" placeholder="what fixed it (optional)" aria-label="Resolution note"><button>Resolve</button></form>{{end}}
   {{end}}
   {{else}}
   {{/* A log group is an event stream: no resolve state exists, so the button
@@ -29,6 +29,47 @@
   {{end}}
   {{if eq .Issue.Type "log"}}<a class="faint" href="{{tl .Toolbar "/errors" "tab" "logs" "channel" .Issue.Channel}}">Other logs on this channel →</a>{{end}}
 </div>
+{{if not .ShareMode}}
+<h2>Accountability</h2>
+<p class="meta">
+  <span class="faint">Assignee:</span>
+  {{if .AssigneeEmail}}<span class="badge">{{.AssigneeEmail}}</span>{{else}}<span class="faint">unassigned</span>{{end}}
+</p>
+{{if .CanTriage}}
+<form class="inline" method="post" action="/issues/{{.Issue.ID}}/assign">
+  <select name="assignee_user_id" aria-label="Assignee">
+    <option value="0">Unassigned</option>
+    {{range .Assignees}}<option value="{{.ID}}">{{.Email}}</option>{{end}}
+  </select>
+  <button type="submit">Assign</button>
+</form>
+{{end}}
+{{end}}
+
+<h2>Activity <span class="faint">(newest first)</span></h2>
+{{if .Timeline}}
+<table>
+<thead><tr><th scope="col">When</th><th scope="col">Action</th>{{if not .ShareMode}}<th scope="col">By</th><th scope="col">Note</th>{{end}}</tr></thead>
+<tbody>
+{{range .Timeline}}
+<tr>
+  <td class="dim">{{rel .CreatedAt}}</td>
+  <td>{{actionLabel .Action}}</td>
+  {{if not $.ShareMode}}<td class="mono">{{.Actor}}</td><td>{{.Detail}}</td>{{end}}
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No triage activity yet.</p>{{end}}
+
+{{if .CanTriage}}
+<form method="post" action="/issues/{{.Issue.ID}}/note">
+  <label class="faint" for="issue-note">Add a note — visible to org viewers</label>
+  <textarea id="issue-note" name="note" rows="3" maxlength="2000" required></textarea>
+  <div class="actions"><button type="submit">Add note</button></div>
+</form>
+{{end}}
+
 <h2>Recent occurrences</h2>
 {{range .Views}}
 <details class="occ" open>

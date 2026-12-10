@@ -402,6 +402,7 @@ var funcMap = template.FuncMap{
 	"fn":    prettifyFn,
 	"tl":    toolbarLink,
 	"setupURL": setupURL,
+	"actionLabel": actionLabel,
 	"delta": func(v float64) string { return fmt.Sprintf("%+.1f%%", v) },
 	"pct":   func(v, max float64) string { return strconv.FormatFloat(pctOf(v, max), 'f', 1, 64) },
 	"date": func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
@@ -847,6 +848,8 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("GET /issues", s.handleIssues)
 	page.HandleFunc("GET /issues/{id}", s.handleIssueDetail)
 	page.HandleFunc("POST /issues/{id}/resolve", s.resolveHandler(true))
+	page.HandleFunc("POST /issues/{id}/assign", s.handleIssueAssign)
+	page.HandleFunc("POST /issues/{id}/note", s.handleIssueNote)
 	page.HandleFunc("POST /issues/{id}/reopen", s.resolveHandler(false))
 	page.HandleFunc("GET /logs", s.handleLogs)
 
@@ -1226,6 +1229,22 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 	uc, _ := s.st.UserCounts([]int64{issue.ID})
 	data["ImpactedUsers"] = uc[issue.ID]
 	data["Views"] = buildOccViews(occurrences)
+
+	// S6: the accountability surface. A share link gets state and time only;
+	// staff emails and free-text notes never cross that boundary.
+	shareMode := t.Share != ""
+	data["ShareMode"] = shareMode
+	timeline, terr := s.st.IssueTimeline(id, 100)
+	if terr != nil {
+		log.Printf("issue timeline %d: %v", id, terr)
+	}
+	data["Timeline"] = timeline
+	data["AssigneeEmail"] = s.st.IssueAssigneeEmail(id)
+	canTriage := !shareMode && accessScope(r).canWriteAny()
+	data["CanTriage"] = canTriage
+	if canTriage {
+		data["Assignees"] = mustAssignees(s.st, s.st.OrgForProject(issue.ProjectKey))
+	}
 	if err := s.detail.ExecuteTemplate(w, "layout", data); err != nil {
 		log.Printf("render detail: %v", err)
 	}
@@ -2647,9 +2666,21 @@ func (s *server) resolveHandler(resolved bool) http.HandlerFunc {
 		if !s.requireProjectWrite(w, r, issue.ProjectKey) {
 			return
 		}
+		note, ok := noteValue(r, false)
+		if !ok {
+			s.failStatus(w, r, http.StatusBadRequest, "a note must be 2000 characters or fewer")
+			return
+		}
 		if err := s.st.SetResolved(id, resolved); err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		action := "issue.reopen"
+		if resolved {
+			action = "issue.resolve"
+		}
+		if err := s.st.RecordIssueAction(actorEmail(r), action, id, note); err != nil {
+			log.Printf("audit %s %d: %v", action, id, err)
 		}
 		if back := safeBack(r.FormValue("from")); back != "" {
 			http.Redirect(w, r, back, http.StatusSeeOther)
