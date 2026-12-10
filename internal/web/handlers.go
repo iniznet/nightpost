@@ -1393,6 +1393,11 @@ func (s *server) journeyInputs(project, entryKind string, limit int) ([]journeyI
 // projectFilter turns the bar's project into the store's project list: nil
 // means every project in scope, which is the convention every store reader uses.
 func (f perfFilter) projectFilter() []string {
+	if f.AllProjects {
+		// The resolver guarantees the set is non-empty; nil here would mean the
+		// unfiltered read, which is exactly what a set screen must never do.
+		return f.Projects
+	}
 	if f.Project == "" {
 		return nil
 	}
@@ -1659,7 +1664,7 @@ func (s *server) handleRequest(w http.ResponseWriter, r *http.Request) {
 // handleReleases is /releases: which deploy, when it landed, and how much of the
 // fleet it is actually serving.
 func (s *server) handleReleases(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.scopedPerf(w, r)
+	f, ok := s.scopedPerfMulti(w, r)
 	if !ok {
 		return
 	}
@@ -1676,7 +1681,7 @@ func (s *server) handleReleases(w http.ResponseWriter, r *http.Request) {
 	// The page therefore offers one real sample per project — the first trace of
 	// its slowest route — instead of a per-release link the data cannot back.
 	data["Samples"] = s.releaseSamples(rows, f.Hours())
-	if n, err := s.st.SpanlessProfiles(f.Project, f.Hours()); err == nil {
+	if n, err := spanlessProfiles(s.st, f); err == nil {
 		data["Spanless"] = n
 	}
 	if err := s.releases.ExecuteTemplate(w, "layout", data); err != nil {
@@ -1708,7 +1713,7 @@ func (s *server) releaseSamples(rows []ReleaseRow, hours int) map[string]string 
 // handleJobs is /jobs: what is scheduled, when it last ran, when it is due, and
 // whether the run that was promised ever arrived.
 func (s *server) handleJobs(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.scopedPerf(w, r)
+	f, ok := s.scopedPerfMulti(w, r)
 	if !ok {
 		return
 	}
@@ -1717,7 +1722,7 @@ func (s *server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	// The service dimension is carried by the shared bar but cannot narrow a job
 	// row: job_stats keys a run by (project, kind, name) and carries no service
 	// identity, so filtering here would hide rows the store cannot attribute.
-	jobs, err := s.st.JobLeaderboard(f.Project, f.Hours(), 200)
+	jobs, err := jobLeaderboard(s.st, f, f.Hours(), 200)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -1979,12 +1984,12 @@ func (s *server) handleTraceDetail(w http.ResponseWriter, r *http.Request) {
 // outlives one route, so the reader asks "what statement costs the most" on a
 // surface of its own (tracker #658).
 func (s *server) handleQueries(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.scopedToolbar(w, r)
+	t, ok := s.scopedToolbarMulti(w, r)
 	if !ok {
 		return
 	}
 	data := s.baseData(r, t, PageQueries)
-	aggs, err := s.st.QueryLeaderboard(t.Project, t.Hours(), 50)
+	aggs, err := queryLeaderboard(s.st, t, t.Hours(), 50)
 	if err != nil {
 		s.fail(w, r, err)
 		return

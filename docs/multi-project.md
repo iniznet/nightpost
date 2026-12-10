@@ -52,9 +52,9 @@ set in its own change with its own guard:
 | Slice | Screens | Store work |
 |---|---|---|
 | 2a-1 | none — resolver only | zero-project seal, `all` alias, 404 |
+| 2a-4 **done** | `/queries`, `/jobs`, `/releases` | three set leaderboards; `projectFilter()` returns the bound set, never `nil` |
 | 2a-3 **done** | `/` Now and the `/share/{token}` landing | summary strip filtered to the set, `QueryLeaderboardForProjects`, `JobLeaderboardForProjects`, `ReleasesWithHealthForProjects` |
 | 2a-2 **done** | `/errors`, `/issues`, `/logs` | `IssueQuery.Projects` (one keyset over `project_key IN (?,…)`), `LevelsForProjects`, `LogLevelsForProjects`, `IssueSparklinesForProjects`, `LatestReleaseForProjects` |
-| 2a-4 | `/queries`, `/jobs`, `/releases` | leaderboards via `projectFilter()` |
 | 2a-5 | `/performance`, `/performance/routes` | `RouteIndex`, journeys, percentiles |
 | 2b | row badges, `/orgs` orphaned share status | none |
 
