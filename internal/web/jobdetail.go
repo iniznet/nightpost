@@ -121,7 +121,17 @@ func buildJobHotspots(detail *store.JobRuns) []JobHotspotRow {
 // that carry its cost, and the trace to open for any run that reported spans.
 func (s *server) handleJobDetail(w http.ResponseWriter, r *http.Request) {
 	kind, name := r.PathValue("kind"), r.PathValue("name")
-	f := parsePerfFilter(r.URL.Query())
+	// A job row is keyed by (project, kind, name), so the scope is the project the
+	// filter bar resolved. An empty project for a scoped caller means the org owns
+	// no project, and the page answers 404 rather than every project's runs.
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
+	if !accessScope(r).canSeeProject(f.Project) {
+		http.NotFound(w, r)
+		return
+	}
 	detail, err := s.st.JobRuns(f.Project, kind, name, f.Hours(), 25)
 	if err != nil {
 		s.fail(w, r, err)

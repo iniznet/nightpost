@@ -94,6 +94,12 @@ A level never borrows another level's mark. The active state is `aria-current`,
 not a colour alone. A read-only surface renders no action button: the detail page
 says in one line why the action does not exist instead of showing a dead control.
 
+## Roles
+
+A viewer renders no Configure destination and no Resolve/Reopen control; Settings is
+super-admin only, and each switcher lists only the caller's orgs and projects. Hiding
+is courtesy — every mutating handler re-checks the role. Matrix: [roles.md](docs/roles.md).
+
 ## Chrome
 
 - **One sticky bar, two lines.** Destinations on line one, scope on line two,

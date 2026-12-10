@@ -216,7 +216,7 @@ summary::marker{color:var(--faint)}
       <a href="{{tl .Toolbar "/performance"}}"{{if eq .Section "performance"}} aria-current="page"{{end}}>Performance</a>
       <a href="{{tl .Toolbar "/releases"}}"{{if eq .Section "releases"}} aria-current="page"{{end}}>Releases</a>
       <a href="{{tl .Toolbar "/jobs"}}"{{if eq .Section "jobs"}} aria-current="page"{{end}}>Jobs</a>
-      <a href="{{tl .Toolbar "/keys"}}"{{if eq .Section "configure"}} aria-current="page"{{end}}>Configure</a>
+      {{if .CanConfigure}}<a href="{{tl .Toolbar "/keys"}}"{{if eq .Section "configure"}} aria-current="page"{{end}}>Configure</a>{{end}}
     </nav>{{end}}
     <div class="bar-right">
       {{with .User}}<span class="user" title="{{.}}">{{.}}</span>{{end}}
@@ -227,12 +227,12 @@ summary::marker{color:var(--faint)}
     {{if .Tab}}<input type="hidden" name="tab" value="{{.Tab}}">{{end}}
     <label class="sc" for="sc-org">org</label>
     <select id="sc-org" name="org">
-      <option value="">all orgs</option>
+      {{if .IsSuperadmin}}<option value="">all orgs</option>{{end}}
       {{range .Orgs}}<option value="{{.Slug}}"{{if eq $.Toolbar.Org .Slug}} selected{{end}}>{{.Name}}</option>{{end}}
     </select>
     {{if .Scope}}<label class="sc" for="sc-project">project</label>
     <select id="sc-project" name="project">
-      <option value="">all projects</option>
+      {{if .IsSuperadmin}}<option value="">all projects</option>{{end}}
       {{range .Projects}}<option value="{{.}}"{{if eq $.Toolbar.Project .}} selected{{end}}>{{.}}</option>{{end}}
     </select>
     <label class="sc" for="sc-range">range</label>
@@ -288,7 +288,7 @@ summary::marker{color:var(--faint)}
 <nav class="tabs" aria-label="Configure tabs">
   <a href="{{tl .Toolbar "/keys"}}" class="tab"{{if eq .Page "keys"}} aria-current="page"{{end}}>Keys</a>
   <a href="{{tl .Toolbar "/orgs"}}" class="tab"{{if eq .Page "orgs"}} aria-current="page"{{end}}>Organisations</a>
-  <a href="{{tl .Toolbar "/settings"}}" class="tab"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>
+  {{if .IsSuperadmin}}<a href="{{tl .Toolbar "/settings"}}" class="tab"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>{{end}}
 </nav>
 {{end}}
 

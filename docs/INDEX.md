@@ -1,0 +1,20 @@
+# Docs index
+
+One line per document. Read `README.md` for why there is no site generator.
+
+| Path | Read it when |
+|---|---|
+| [../WIRE_SPEC.md](../WIRE_SPEC.md) | you implement a producer, port a client, or ask whether a payload is legal |
+| [roles.md](roles.md) | you add a route, a page, or a query that must respect tenancy |
+| [architecture/perf-model.md](architecture/perf-model.md) | you read a journey, change a grouping rule, or explain a coverage gap |
+| [architecture/retirement.md](architecture/retirement.md) | you retire a project or an org |
+| [producers/laravel.md](producers/laravel.md) | the producer is Laravel |
+| [producers/sveltekit.md](producers/sveltekit.md) | the producer is SvelteKit or Node |
+| [producers/browser.md](producers/browser.md) | the producer is a page |
+| [producers/go.md](producers/go.md) | the producer is Go, or you port the wire contract |
+| [producers/webhook.md](producers/webhook.md) | the producer is anything else |
+| [write-your-own-sdk.md](write-your-own-sdk.md) | you want a client nobody has written yet |
+| [README.md](README.md) | you want the docs convention and the screenshot gallery |
+| [../DEPLOY.md](../DEPLOY.md) | you install, expose, upgrade or recover an instance |
+| [../PRODUCT.md](../PRODUCT.md) | you need the product context of record |
+| [../DESIGN.md](../DESIGN.md) | you touch a template, a token or a table rule |

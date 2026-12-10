@@ -102,20 +102,44 @@ func (a *Auth) sessionUser(r *http.Request) (email string, ok bool) {
 	return parts[0], true
 }
 
-// Gate wraps the page mux: valid session passes; everything else is
-// redirected to /setup (first run) or /login.
+// Gate wraps the page mux: a valid session passes with its AccessScope
+// attached; everything else is redirected to /setup (first run) or /login.
+//
+// The scope is resolved HERE, once per request, and never from a form field or
+// a query value. A handler that needs to know what a caller may see reads the
+// scope from the context; a handler that reads ?org= or ?project= resolves it
+// through scopeToolbar, which answers 404 for anything outside the scope.
 func (a *Auth) Gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := a.sessionUser(r); ok {
-			next.ServeHTTP(w, r)
+		email, ok := a.sessionUser(r)
+		if !ok {
+			a.redirectToLogin(w, r)
 			return
 		}
-		target := "/login"
-		if n, err := a.st.UserCount(); err == nil && n == 0 {
-			target = "/setup"
+		// A deleted account is a dead session, even while its HMAC still
+		// verifies: UserByEmail is the authority, not the cookie.
+		u, err := a.st.UserByEmail(email)
+		if err != nil {
+			a.redirectToLogin(w, r)
+			return
 		}
-		http.Redirect(w, r, target, http.StatusFound)
+		sc, err := newAccessScope(a.st, u)
+		if err != nil {
+			log.Printf("access scope for %q: %v", email, err)
+			http.Error(w, "access scope unavailable", http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, withAccessScope(r, sc))
 	})
+}
+
+// redirectToLogin sends an unauthenticated request to the right door.
+func (a *Auth) redirectToLogin(w http.ResponseWriter, r *http.Request) {
+	target := "/login"
+	if n, err := a.st.UserCount(); err == nil && n == 0 {
+		target = "/setup"
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // SetCookieSecure declares that browser requests reach this server over TLS

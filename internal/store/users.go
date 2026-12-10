@@ -93,8 +93,8 @@ func (s *Store) UserCount() (int, error) {
 // INSERT...SELECT makes the first writer win even if two setup posts race
 // (SQLite's single writer serializes them). Returns false when locked.
 func (s *Store) CreateUserIfNone(email, pwHash string) (bool, error) {
-	res, err := s.wdb.Exec(`INSERT INTO users (email, pw_hash, created_at)
-		SELECT ?, ?, CAST(strftime('%s','now') AS INTEGER)
+	res, err := s.wdb.Exec(`INSERT INTO users (email, pw_hash, created_at, is_superadmin)
+		SELECT ?, ?, CAST(strftime('%s','now') AS INTEGER), 1
 		WHERE (SELECT COUNT(*) FROM users) = 0`, email, pwHash)
 	if err != nil {
 		return false, err
@@ -140,8 +140,8 @@ func (s *Store) ResetAdminPassword(email string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = s.wdb.Exec(`INSERT INTO users (email, pw_hash, created_at, sessions_valid_after)
-		VALUES (?, ?, CAST(strftime('%s','now') AS INTEGER), CAST(strftime('%s','now') AS INTEGER))
+	_, err = s.wdb.Exec(`INSERT INTO users (email, pw_hash, created_at, sessions_valid_after, is_superadmin)
+		VALUES (?, ?, CAST(strftime('%s','now') AS INTEGER), CAST(strftime('%s','now') AS INTEGER), 1)
 		ON CONFLICT(email) DO UPDATE SET pw_hash = excluded.pw_hash, sessions_valid_after = excluded.sessions_valid_after`, email, hashed)
 	if err != nil {
 		return "", err

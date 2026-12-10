@@ -33,6 +33,12 @@ func (s *server) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
 // operator types the project key back; a mismatch deletes nothing and leaves a
 // line saying so, because a refused destructive request is part of the record.
 func (s *server) requestPurge(w http.ResponseWriter, r *http.Request, action string) {
+	// Purging a project wipes a tenant's history. Instance-wide, so super-admin
+	// only: an org owner may clear nothing, because the queue drains on a ticker
+	// that no request path can undo.
+	if !s.requireSuperadmin(w, r) {
+		return
+	}
 	project := strings.TrimSpace(r.PostFormValue("project"))
 	confirm := strings.TrimSpace(r.PostFormValue("confirm"))
 	actor := s.actor(r)
@@ -52,6 +58,9 @@ func (s *server) requestPurge(w http.ResponseWriter, r *http.Request, action str
 // first IS the cascade — done explicitly, one project at a time, so a single
 // click can never remove an org and everything under it.
 func (s *server) handleOrgDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperadmin(w, r) {
+		return
+	}
 	slug := strings.TrimSpace(r.PostFormValue("org"))
 	confirm := strings.TrimSpace(r.PostFormValue("confirm"))
 	actor := s.actor(r)

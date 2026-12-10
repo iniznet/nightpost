@@ -18,9 +18,9 @@
   {{if eq .Issue.Type "error"}}
   {{if .Issue.Resolved}}
   <span class="badge ok">resolved</span>
-  <form class="inline" method="post" action="/issues/{{.Issue.ID}}/reopen"><input type="hidden" name="from" value="{{.BackPath}}"><button>Reopen</button></form>
+  {{if .CanWrite}}<form class="inline" method="post" action="/issues/{{.Issue.ID}}/reopen"><input type="hidden" name="from" value="{{.BackPath}}"><button>Reopen</button></form>{{end}}
   {{else}}
-  <form class="inline" method="post" action="/issues/{{.Issue.ID}}/resolve"><input type="hidden" name="from" value="{{.BackPath}}"><button>Resolve</button></form>
+  {{if .CanWrite}}<form class="inline" method="post" action="/issues/{{.Issue.ID}}/resolve"><input type="hidden" name="from" value="{{.BackPath}}"><button>Resolve</button></form>{{end}}
   {{end}}
   {{else}}
   {{/* A log group is an event stream: no resolve state exists, so the button

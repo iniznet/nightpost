@@ -45,11 +45,16 @@ func (s *Store) EnsureDefaultOrg() error {
 	return err
 }
 
-// SeedMemberships makes every existing dashboard account an owner of the
-// default org. Idempotent; runs at boot so upgraded volumes keep access.
+// SeedMemberships makes every SUPER-ADMIN an owner of the default org.
+// Idempotent; runs at boot so upgraded volumes keep access.
+//
+// The WHERE clause is load-bearing: without it every org-scoped client account
+// would silently become an owner of the default org on each restart, which is a
+// privilege escalation a viewer would never notice.
 func (s *Store) SeedMemberships() error {
 	_, err := s.wdb.Exec(`INSERT OR IGNORE INTO org_members (org_id, user_id, role, created_at)
-		SELECT ?, id, ?, CAST(strftime('%s','now') AS INTEGER) FROM users`, DefaultOrgID, RoleOwner)
+		SELECT ?, id, ?, CAST(strftime('%s','now') AS INTEGER) FROM users
+		WHERE is_superadmin = 1`, DefaultOrgID, RoleOwner)
 	return err
 }
 
