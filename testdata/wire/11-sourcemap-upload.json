@@ -1,0 +1,22 @@
+{
+  "spec": 1,
+  "name": "source map upload (R2-4)",
+  "route": "/ingest/demo/sourcemaps",
+  "project": "demo",
+  "body": {
+    "release": "v1.2.3",
+    "filename": "/assets/app.js",
+    "map": {
+      "version": 3,
+      "file": "app.js",
+      "sources": ["src/app.ts"],
+      "names": [],
+      "mappings": "AAAA"
+    }
+  },
+  "expect": {
+    "status": 202,
+    "assert": "sourcemap",
+    "version": "v1.2.3"
+  }
+}

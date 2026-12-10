@@ -39,6 +39,9 @@ var purgeSteps = []struct{ name, stmt string }{
 	{"journey_hops", `DELETE FROM journey_hops WHERE rowid IN (
 		SELECT rowid FROM journey_hops WHERE journey_id NOT IN (SELECT id FROM journeys) LIMIT ?)`},
 	{"issues", `DELETE FROM issues WHERE id IN (SELECT id FROM issues WHERE project_key = ? LIMIT ?)`},
+	// R2-4: a cleared project's maps go with it. After issues, because nothing
+	// references a map by id.
+	{"sourcemaps", `DELETE FROM sourcemaps WHERE id IN (SELECT id FROM sourcemaps WHERE project_key = ? LIMIT ?)`},
 	{"query_stats", `DELETE FROM query_stats WHERE rowid IN (SELECT rowid FROM query_stats WHERE project_key = ? LIMIT ?)`},
 	{"job_stats", `DELETE FROM job_stats WHERE rowid IN (SELECT rowid FROM job_stats WHERE project_key = ? LIMIT ?)`},
 	{"releases", `DELETE FROM releases WHERE id IN (SELECT id FROM releases WHERE project_key = ? LIMIT ?)`},

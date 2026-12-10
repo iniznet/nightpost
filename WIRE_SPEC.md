@@ -177,6 +177,42 @@ own random key, never a reader identifier. The beacon is idempotent on
 session twice. Answers **204**. Crash-free rate is a read over these rows, never
 a number this route computes.
 
+## Source maps (R2-4)
+
+`POST /ingest/{project}/sourcemaps` — stores one Source Map v3 document so the
+issue detail page can name the original file, line, column and function. This is
+an ADDITIVE route: a producer that never uploads a map is unaffected, and every
+frame renders exactly as sent.
+
+```json
+{ "release": "v1.2.3", "filename": "/assets/app.js",
+  "map": { "version": 3, "sources": ["src/app.ts"], "names": [],
+           "mappings": "AAAA" } }
+```
+
+- `Content-Encoding: gzip` is accepted; the cap below is measured on the
+  DECOMPRESSED body either way.
+- `release` and `filename` are required. `filename` is normalised: scheme, host,
+  query, fragment, leading slash and traversal are stripped, so
+  `https://cdn.example/assets/app.js?v=2` and `/assets/app.js` are the same key.
+- The map must carry `"version": 3` and a non-empty `mappings` string.
+- Caps: **5 MB** uncompressed per file, **25 MB** per `(project, release)`. A
+  re-upload of the same filename replaces its own contribution.
+- The write is idempotent on `(project, release, filename)`: the newest upload
+  wins, and a retry never creates a second row.
+
+| Condition | Answer |
+|---|---|
+| Missing or wrong project key (keyed project) | **401** |
+| Malformed JSON, `version` ≠ 3, empty `mappings`, bad `filename` | **400** |
+| Body or map past a cap | **413** |
+| Stored | **202** |
+
+The executable half of this section is
+`testdata/wire/11-sourcemap-upload.json` (`go test ./internal/ingest -run
+TestWireVectors`). Symbolication happens at READ time only: ingest never opens a
+map, so this route adds nothing to the error hot path.
+
 ## v2 additions to every route
 
 Every route above also accepts these OPTIONAL fields. Their absence is the v1
