@@ -2,7 +2,7 @@
 {{define "subtabs"}}{{template "tabsConfigure" .}}{{end}}
 {{define "heading"}}Alerts{{end}}
 {{define "content"}}
-<p class="faint">Channels deliver, rules decide. Both belong to <b>{{.Org.Name}}</b> only: a rule can name this org's projects and channels and nothing else. Secrets are write-only — this page never prints one back.</p>
+<p class="faint">Channels deliver, rules decide. Both belong to <b>{{.Org.Name}}</b> only: a rule can name this org's projects and channels and nothing else. Secrets are write-only — this page never prints one back. A weekly email summary is configured at <a href="{{tl .Toolbar "/digest"}}">Weekly digest</a>.</p>
 {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
 {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
 

@@ -49,6 +49,7 @@ const (
 	PageTrace       Page = "trace"
 	PageKeys        Page = "keys"
 	PageAlerts      Page = "alerts"
+	PageDigest      Page = "digest"
 	PageQueries     Page = "queries"
 	PageJobs        Page = "jobs"
 	PageOrgs        Page = "orgs"
@@ -81,6 +82,8 @@ func (p Page) nav() string {
 		return "keys"
 	case PageAlerts:
 		return "alerts"
+	case PageDigest:
+		return "dashboard"
 	}
 	return ""
 }
@@ -90,7 +93,7 @@ func (p Page) nav() string {
 // same row, and Queries/Jobs read as Performance detail instead of siblings.
 func (p Page) section() string {
 	switch p {
-	case PageDashboard:
+	case PageDashboard, PageDigest:
 		return "now"
 	case PageErrors, PageIssues, PageLogs:
 		return "errors"
@@ -327,6 +330,7 @@ type server struct {
 	queries     *template.Template
 	keys        *template.Template
 	alerts      *template.Template
+	digest      *template.Template
 	orgs        *template.Template
 	settings    *template.Template
 
@@ -398,6 +402,7 @@ var funcMap = template.FuncMap{
 	"tl":    toolbarLink,
 	"delta": func(v float64) string { return fmt.Sprintf("%+.1f%%", v) },
 	"pct":   func(v, max float64) string { return strconv.FormatFloat(pctOf(v, max), 'f', 1, 64) },
+	"date": func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
 	"has": func(list []string, v string) bool {
 		for _, item := range list {
 			if item == v {
@@ -795,6 +800,7 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 		orgs:        mustLayout("orgs.html"),
 		settings:    mustLayout("settings.html"),
 		alerts:      mustLayout("alerts.html"),
+		digest:      mustLayout("digest.html"),
 	}
 	for _, o := range opts {
 		o(s)
@@ -869,6 +875,11 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("GET /settings", s.handleSettings)
 	page.HandleFunc("POST /settings/save", s.handleSettingsSave)
 	// Configure ▸ Alerts: channels and rules live in SQLite, per org.
+	// Weekly health digest: a printable report a viewer may read, and the schedule
+	// only an owner or admin may change.
+	page.HandleFunc("GET /digest", s.handleDigest)
+	page.HandleFunc("POST /digest/settings", s.handleDigestSettings)
+	page.HandleFunc("POST /digest/send", s.handleDigestSend)
 	page.HandleFunc("GET /alerts", s.handleAlerts)
 	page.HandleFunc("POST /alerts/channels/save", s.handleAlertChannelSave)
 	page.HandleFunc("POST /alerts/channels/delete", s.handleAlertChannelDelete)

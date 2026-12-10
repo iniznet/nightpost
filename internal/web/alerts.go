@@ -91,11 +91,17 @@ func (s *server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 // manage its alerts. A viewer is refused (403) before any read; a foreign org is
 // 404, because the page must not confirm that another tenant exists.
 func (s *server) alertsOrg(w http.ResponseWriter, r *http.Request) (store.Org, toolbar, bool) {
-	sc := accessScope(r)
-	if !sc.canWriteAny() {
+	if !accessScope(r).canWriteAny() {
 		s.failStatus(w, r, http.StatusForbidden, "your role cannot manage alerts")
 		return store.Org{}, toolbar{}, false
 	}
+	return s.pageOrg(w, r)
+}
+
+// pageOrg resolves the active org for a read page, allowing a viewer. The scope
+// still decides: a foreign ?org= is 404 before anything renders.
+func (s *server) pageOrg(w http.ResponseWriter, r *http.Request) (store.Org, toolbar, bool) {
+	sc := accessScope(r)
 	t, ok := s.scopedToolbar(w, r)
 	if !ok {
 		return store.Org{}, t, false

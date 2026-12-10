@@ -185,6 +185,11 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if _, err := s.PruneJobStats(time.Now().AddDate(0, 0, -days).Unix(), 500); err != nil {
 		return "", err
 	}
+	// Digest runs age out on the same window, but the CURRENT ISO week is always
+	// kept: pruning it would delete the lease of a send that is happening now.
+	if _, err := s.PruneDigestRuns(ISOWeekKey(time.Now()), time.Now().AddDate(0, 0, -days).Unix(), 200); err != nil {
+		return "", err
+	}
 	// Archiving runs AFTER the prunes, so an issue whose occurrences this cycle
 	// just removed becomes eligible in the same pass.
 	n4, err := s.ArchiveStaleIssues(days)

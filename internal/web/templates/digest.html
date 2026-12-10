@@ -1,0 +1,117 @@
+{{define "title"}}Weekly digest — nightpost{{end}}
+{{define "heading"}}Weekly health digest{{end}}
+{{define "content"}}
+<p class="faint digest-range">{{.Org.Name}} · {{date .Digest.From}} – {{date .Digest.To}} (UTC) · printable: choose Print in your browser, or File ▸ Print and pick “Save as PDF”.</p>
+{{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+{{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
+
+<section class="digest">
+<h2 class="digest-org">{{.Org.Name}}</h2>
+{{if .Digest.Quiet}}
+<p class="empty"><b>Nothing happened this week.</b> No errors, logs or requests were recorded for this org's projects. {{if .Digest.Projects}}Projects watched: {{range $i, $p := .Digest.Projects}}{{if $i}}, {{end}}{{$p.Key}}{{end}}.{{end}}</p>
+{{else}}
+<div class="cards digest-cards">
+  <div class="card"><div class="faint">errors</div><div class="big">{{.Digest.Errors}}</div><div class="faint">last week {{.Digest.PriorErrors}}</div></div>
+  <div class="card"><div class="faint">open issues</div><div class="big">{{.Digest.OpenIssues}}</div><div class="faint">{{.Digest.NewIssues}} new this week</div></div>
+  <div class="card"><div class="faint">requests sampled</div><div class="big">{{.Digest.Requests}}</div><div class="faint">{{.Digest.Releases}} releases</div></div>
+  <div class="card"><div class="faint">missed jobs</div><div class="big">{{.Digest.MissedJobs}}</div><div class="faint">slowest p95 {{ms .Digest.SlowestP95}}</div></div>
+</div>
+
+{{if .Digest.TopIssues}}
+<h3>Loudest issues</h3>
+<table>
+<thead><tr><th scope="col">Issue</th><th scope="col">Project</th><th scope="col">Level</th><th scope="col">Events</th></tr></thead>
+<tbody>
+{{range .Digest.TopIssues}}
+<tr><td><a href="/issues/{{.ID}}">{{.Title}}</a></td><td class="mono dim">{{.Project}}</td><td class="dim">{{.Level}}</td><td class="num">{{.Count}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+
+{{if .Digest.Journeys}}
+<h3>Slowest journeys</h3>
+<table>
+<thead><tr><th scope="col">Journey</th><th scope="col">Project</th><th scope="col">Hops</th><th scope="col">p95</th></tr></thead>
+<tbody>
+{{range .Digest.Journeys}}
+<tr><td class="mono">{{.Pattern}}</td><td class="mono dim">{{.Project}}</td><td class="num dim">{{.Hops}}</td><td class="num">{{ms .P95Ms}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+
+{{if .Digest.Missed}}
+<h3>Missed jobs</h3>
+<table>
+<thead><tr><th scope="col">Job</th><th scope="col">Project</th><th scope="col">Kind</th></tr></thead>
+<tbody>
+{{range .Digest.Missed}}
+<tr><td>{{.Name}}</td><td class="mono dim">{{.Project}}</td><td class="dim">{{.Kind}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+
+{{if .Digest.Shipped}}
+<h3>Releases</h3>
+<table>
+<thead><tr><th scope="col">Version</th><th scope="col">Project</th><th scope="col">Crash-free</th></tr></thead>
+<tbody>
+{{range .Digest.Shipped}}
+<tr><td class="mono">{{.Version}}</td><td class="mono dim">{{.Project}}</td><td class="dim">{{if .CrashFree}}{{.CrashFree}}{{else}}—{{end}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+
+<h3>Projects</h3>
+<table>
+<thead><tr><th scope="col">Project</th><th scope="col">Errors</th><th scope="col">Logs</th><th scope="col">Requests</th><th scope="col">Open</th><th scope="col">State</th></tr></thead>
+<tbody>
+{{range .Digest.Projects}}
+<tr><td class="mono">{{.Key}}</td><td class="num">{{.Errors}}</td><td class="num">{{.Logs}}</td><td class="num">{{.Requests}}</td><td class="num">{{.Open}}</td><td class="dim">{{if .Quiet}}quiet — no events this week{{else}}reporting{{end}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+<p class="faint">powered by Nightpost</p>
+</section>
+
+{{if .CanManage}}
+<h2 class="no-print">Schedule</h2>
+<p class="faint no-print">One email per week, at or past the chosen UTC day and hour. A week that sent once never sends again, even after a restart.</p>
+<form class="filterbar no-print" method="post" action="/digest/settings">
+  <input type="hidden" name="org" value="{{.Org.Slug}}">
+  <label class="label" for="dg-on">enabled</label>
+  <input id="dg-on" type="checkbox" name="enabled" value="1"{{if .Settings.Enabled}} checked{{end}}>
+  <label class="label" for="dg-ch">channel</label>
+  <select id="dg-ch" name="channel_id"><option value="0">— choose an email channel —</option>{{range .EmailChannels}}<option value="{{.ID}}"{{if eq $.Settings.ChannelID .ID}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  <label class="label" for="dg-to">recipients</label>
+  <input id="dg-to" name="recipients" value="{{.Settings.Recipients}}" size="34">
+  <label class="label" for="dg-day">day (UTC)</label>
+  <select id="dg-day" name="weekday">{{range $.Weekdays}}<option value="{{.}}"{{if eq $.Settings.Weekday .}} selected{{end}}>{{index $.WeekdayNames .}}</option>{{end}}</select>
+  <label class="label" for="dg-hour">hour (UTC)</label>
+  <select id="dg-hour" name="hour_utc">{{range $.Hours}}<option value="{{.}}"{{if eq $.Settings.HourUTC .}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select>
+  <button type="submit">Save schedule</button>
+</form>
+{{if not .EmailChannels}}<p class="faint no-print">No email channel yet. Add one at <a href="{{tl .Toolbar "/alerts"}}">Configure ▸ Alerts</a>, then come back.</p>{{end}}
+<form class="no-print" method="post" action="/digest/send" style="margin:0 0 8px">
+  <input type="hidden" name="org" value="{{.Org.Slug}}">
+  <button type="submit">Send digest now</button>
+  <span class="faint">Sends this week's digest immediately. It does not block the scheduled one.</span>
+</form>
+{{end}}
+
+<h2 class="no-print">Recent weekly runs</h2>
+{{if .Runs}}
+<table class="no-print">
+<thead><tr><th scope="col">Week</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Sent</th><th scope="col">Detail</th></tr></thead>
+<tbody>
+{{range .Runs}}
+<tr><td class="mono">{{.ISOWeek}}</td><td>{{.Status}}</td><td class="num dim">{{.Attempts}}</td><td class="dim nowrap">{{if .SentAt.IsZero}}—{{else}}{{rel .SentAt}}{{end}}</td><td class="dim">{{.Detail}}</td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty no-print">No weekly run recorded yet. The current week is {{.CurrentWeek}}.</p>{{end}}
+{{end}}

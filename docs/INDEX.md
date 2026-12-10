@@ -7,6 +7,7 @@ One line per document. Read `README.md` for why there is no site generator.
 | [../WIRE_SPEC.md](../WIRE_SPEC.md) | you implement a producer, port a client, or ask whether a payload is legal |
 | [roles.md](roles.md) | you add a route, a page, or a query that must respect tenancy |
 | [alerts.md](alerts.md) | you change a channel, a rule, the dispatcher tick, or the delivery ledger |
+| [digest.md](digest.md) | you change the weekly email, its schedule, or the printable report |
 | [architecture/perf-model.md](architecture/perf-model.md) | you read a journey, change a grouping rule, or explain a coverage gap |
 | [architecture/retirement.md](architecture/retirement.md) | you retire a project or an org |
 | [producers/laravel.md](producers/laravel.md) | the producer is Laravel |
