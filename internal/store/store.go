@@ -208,6 +208,17 @@ func migrate(db *sql.DB) error {
 		{"profiles.tree", `ALTER TABLE profiles ADD COLUMN tree TEXT`},
 		{"profiles.spans", `ALTER TABLE profiles ADD COLUMN spans TEXT`},
 		{"profiles.hotspots", `ALTER TABLE profiles ADD COLUMN hotspots TEXT`},
+		// S5: per-project last-seen, persisted at a human pace. The counters stay
+		// in memory, so ingest never writes per event.
+		{"project_telemetry_state", `CREATE TABLE IF NOT EXISTS project_telemetry_state (
+	project_key TEXT PRIMARY KEY,
+	last_error_at INTEGER NOT NULL DEFAULT 0,
+	last_profile_at INTEGER NOT NULL DEFAULT 0,
+	last_query_at INTEGER NOT NULL DEFAULT 0,
+	last_job_at INTEGER NOT NULL DEFAULT 0,
+	last_release_at INTEGER NOT NULL DEFAULT 0,
+	last_log_at INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL DEFAULT 0)`},
 		// S4: scoped read-only client links. The token is never stored, only its
 		// SHA-256, so a database leak cannot mint a working URL.
 		{"share_links", `CREATE TABLE IF NOT EXISTS share_links (

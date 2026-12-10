@@ -158,6 +158,30 @@ func main() {
 	go budgetLoop(st, sh, *ingestRate, *ingestBurst)
 	go derivedLoop(st)
 
+	// S5: hydrate the diagnostics registry from SQLite before serving, so a
+	// restart keeps each project's last-seen instead of resetting it.
+	if projects, err := st.ListProjects(); err == nil {
+		keys := make([]string, 0, len(projects))
+		for _, p := range projects {
+			keys = append(keys, p.Key)
+		}
+		seeded := map[string]ingest.Telemetry{}
+		if states, serr := st.LoadProjectTelemetryStates(); serr == nil {
+			for key, t := range states {
+				seeded[key] = ingest.Telemetry{
+					ProjectKey: key, LastErrorAt: t.LastErrorAt, LastProfileAt: t.LastProfileAt,
+					LastQueryAt: t.LastQueryAt, LastJobAt: t.LastJobAt,
+					LastReleaseAt: t.LastReleaseAt, LastLogAt: t.LastLogAt,
+				}
+			}
+		}
+		ingest.Metrics.Hydrate(keys, seeded)
+	}
+
+	telemetryCtx, stopTelemetry := context.WithCancel(context.Background())
+	defer stopTelemetry()
+	go telemetryLoop(telemetryCtx, st)
+
 	mux := http.NewServeMux()
 	// route order: coarse guard → key gate → per-project shaper →
 	// handler. The guard is OUTERMOST because a {project}-name flood must be
@@ -166,7 +190,7 @@ func main() {
 	// keyed on that chosen name — it can only ever be a per-tenant fairness
 	// limit, never the DoS ceiling.
 	chain := func(project func(*http.Request) string, next http.HandlerFunc) http.HandlerFunc {
-		return ingest.WithIngressGuard(guard, ingest.WithKeyGate(gate, project, ingest.WithShaper(sh, next)))
+		return ingest.WithIngressGuard(guard, ingest.WithKeyGate(gate, project, ingest.WithShaper(sh, ingest.Observe(project, next))))
 	}
 	mux.HandleFunc("POST /ingest/{project}/sentry", chain(ingest.PathProject, ingest.SentryHandler(st)))
 	mux.HandleFunc("POST /ingest/{project}/profile", ingest.WithCORSSource(cors.OriginFor, chain(ingest.PathProject, ingest.ProfileHandler(st))))
@@ -230,6 +254,8 @@ func main() {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stop
+		stopTelemetry()
+		flushTelemetry(st)
 		_ = mon.Stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -525,5 +551,40 @@ func retentionLoop(st *store.Store, fallbackDays int, fallbackEvery time.Duratio
 		}
 		time.Sleep(time.Duration(minutes) * time.Minute)
 		runOnce()
+	}
+}
+
+// telemetryLoop persists last-seen at a human pace. The counters stay in
+// memory: a per-event write on the ingest path is the one thing this must not do.
+func telemetryLoop(ctx context.Context, st *store.Store) {
+	tick := time.NewTicker(60 * time.Second)
+	defer tick.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			flushTelemetry(st)
+		}
+	}
+}
+
+// flushTelemetry writes only the projects whose last-seen moved.
+func flushTelemetry(st *store.Store) {
+	dirty := ingest.Metrics.Dirty()
+	if len(dirty) == 0 {
+		return
+	}
+	batch := make([]store.ProjectTelemetryState, 0, len(dirty))
+	for _, t := range dirty {
+		batch = append(batch, store.ProjectTelemetryState{
+			ProjectKey: t.ProjectKey, LastErrorAt: t.LastErrorAt, LastProfileAt: t.LastProfileAt,
+			LastQueryAt: t.LastQueryAt, LastJobAt: t.LastJobAt,
+			LastReleaseAt: t.LastReleaseAt, LastLogAt: t.LastLogAt,
+		})
+	}
+	if err := st.UpsertProjectTelemetryStates(batch); err != nil {
+		log.Printf("telemetry flush: %v", err)
 	}
 }
