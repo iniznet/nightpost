@@ -197,3 +197,73 @@ func (s *Store) ReleasesWithHealthForProjects(projects []string, limit int) ([]R
 	}
 	return out, nil
 }
+
+// JourneysForProjects lists the journeys of a project set, most painful first.
+// The set is one read rather than one read per project: the page promises the
+// org-wide top N, and N per project would let a quiet service fill the table.
+func (s *Store) JourneysForProjects(projects []string, entryKind string, limit int) ([]Journey, error) {
+	switch len(projects) {
+	case 0:
+		return nil, nil
+	case 1:
+		return s.Journeys(projects[0], entryKind, limit)
+	}
+	clause, args := projectInClause("s.project_key", projects)
+	return s.journeysWhere(clause, args, entryKind, limit)
+}
+
+// RouteIndexForProjects answers "which page is slow" over a project set by
+// fanning out to the single-project read and merging the rows. Every row is
+// keyed (project, name), so the union cannot collide, and a per-project LIMIT is
+// safe because the merged top N is a subset of each project's own top N.
+func (s *Store) RouteIndexForProjects(projects []string, hours, limit int) ([]RouteIndexRow, error) {
+	switch len(projects) {
+	case 0:
+		return nil, nil
+	case 1:
+		return s.RouteIndex(projects[0], hours, limit)
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	out := make([]RouteIndexRow, 0, len(projects)*8)
+	for _, p := range projects {
+		rows, err := s.RouteIndex(p, hours, limit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TotalMs > out[j].TotalMs })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// RequestStatsForProjects summarizes sampled requests across a project set. The
+// percentiles are computed over the merged sample, never merged from per-project
+// percentiles: a p95 of p95s describes a request no client made.
+func (s *Store) RequestStatsForProjects(projects []string, hours int) (count int64, p50, p95 float64, routes []RouteStat, err error) {
+	switch len(projects) {
+	case 0:
+		return 0, 0, 0, nil, nil
+	case 1:
+		return s.RequestStats(projects[0], hours)
+	}
+	clause, args := projectInClause("project_key", projects)
+	return s.requestStats(clause, args, hours)
+}
+
+// RequestP95DeltaForProjects is the same trailing-window comparison over a set.
+// Both windows are read in one pass, so the split lands on one clock.
+func (s *Store) RequestP95DeltaForProjects(projects []string, hours int) (LatencyDelta, error) {
+	switch len(projects) {
+	case 0:
+		return LatencyDelta{}, nil
+	case 1:
+		return s.RequestP95Delta(projects[0], hours)
+	}
+	clause, args := projectInClause("project_key", projects)
+	return s.requestP95Delta(clause, args, hours)
+}

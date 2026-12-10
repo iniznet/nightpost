@@ -106,18 +106,27 @@ func (s *Store) UpsertJourney(j Journey, hops []JourneyHop) (int64, error) {
 // joining the entry route back to its owning service. entryKind "" means
 // every kind.
 func (s *Store) Journeys(projectKey, entryKind string, limit int) ([]Journey, error) {
+	return s.journeysWhere("(? = '' OR s.project_key = ?)", []any{projectKey, projectKey}, entryKind, limit)
+}
+
+// journeysWhere is the one row reader behind the single-project and set
+// variants. The caller supplies the project predicate, so a single key keeps
+// today's exact SQL while a set page binds its keys through projectInClause
+// (#33).
+func (s *Store) journeysWhere(where string, args []any, entryKind string, limit int) ([]Journey, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	q := append(append([]any{}, args...), entryKind, entryKind, limit)
 	rows, err := s.rdb.Query(`SELECT j.id, j.pattern_key, j.entry_kind, j.entry_route_id,
 			j.hop_count, j.samples, j.p50_ms, j.p95_ms, j.first_seen_at, j.last_seen_at
 		FROM journeys j
 		JOIN routes r ON r.id = j.entry_route_id
 		JOIN services s ON s.id = r.service_id
-		WHERE (? = '' OR s.project_key = ?) AND (? = '' OR j.entry_kind = ?)
+		WHERE `+where+` AND (? = '' OR j.entry_kind = ?)
 		ORDER BY j.p95_ms DESC
 		LIMIT ?`,
-		projectKey, projectKey, entryKind, entryKind, limit)
+		q...)
 	if err != nil {
 		return nil, err
 	}

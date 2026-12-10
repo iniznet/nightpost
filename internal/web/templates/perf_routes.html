@@ -3,7 +3,13 @@
 {{define "content"}}
 {{template "perffilter" .}}
 <div class="perf">
-<p class="lead">Every route in scope, by service. Open one to see where its time goes: the distribution across the chain, the journeys that walk it, the slowest samples, and the queries, jobs and errors behind it.</p>
+<p class="lead">Every route in scope, by service. Open one to see where its time goes: the distribution across the chain, the journeys that walk it, the slowest samples, and the queries, jobs and errors behind it.</p>{{with .SetStats}}
+<div class="kv-row">
+  <span><span class="k">requests</span> <span class="v">{{.Requests}}</span></span>
+  <span><span class="k">p50</span> <span class="v">{{ms .P50Ms}}</span></span>
+  <span><span class="k">p95</span> <span class="v em">{{ms .P95Ms}}</span></span>
+  <span><span class="k">p95 vs previous window</span> <span class="v">{{delta .DeltaPct}}</span></span>
+</div>{{end}}
 {{if .Rows}}
 <table class="perf-table">
 <thead><tr>
