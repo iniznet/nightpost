@@ -244,10 +244,18 @@ func (s *server) scopeToolbar(w http.ResponseWriter, r *http.Request, t toolbar)
 		return t, false
 	}
 	t.Org = org.Slug
-	if t.Project == "" {
-		if keys := sc.projectsForOrg(org.OrgID); len(keys) > 0 {
-			t.Project = keys[0]
-		}
+	// An org with no projects owns no rows, so there is nothing to filter. The
+	// legacy queries read an empty project as "every tenant", so this state is
+	// answered here and never reaches a handler (#33).
+	keys := sc.projectsForOrg(org.OrgID)
+	if len(keys) == 0 {
+		s.renderNoProjects(w)
+		return t, false
+	}
+	// "all" is the selector's native spelling for the empty value; both resolve
+	// to the org's first project until the multi-project screens land.
+	if t.Project == "" || t.Project == "all" {
+		t.Project = keys[0]
 	} else if !sc.projectInOrg(t.Project, org.OrgID) {
 		http.NotFound(w, r)
 		return t, false
