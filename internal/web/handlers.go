@@ -2030,6 +2030,7 @@ func (s *server) handleQueries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type QueryRow struct {
+		Project          string
 		SQL, Fingerprint string
 		Connection       string
 		Count            int64
@@ -2047,7 +2048,7 @@ func (s *server) handleQueries(w http.ResponseWriter, r *http.Request) {
 		if a.Count > 0 {
 			avg = a.TotalMs / float64(a.Count)
 		}
-		rows = append(rows, QueryRow{SQL: a.SQL, Fingerprint: a.Fingerprint, Connection: a.Connection, Count: a.Count, TotalMs: a.TotalMs, AvgMs: avg, MaxMs: a.MaxMs, LastSeen: a.LastSeen})
+		rows = append(rows, QueryRow{Project: a.ProjectKey, SQL: a.SQL, Fingerprint: a.Fingerprint, Connection: a.Connection, Count: a.Count, TotalMs: a.TotalMs, AvgMs: avg, MaxMs: a.MaxMs, LastSeen: a.LastSeen})
 	}
 	data["Rows"] = rows
 	data["MaxTotal"] = maxTotal

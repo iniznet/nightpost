@@ -48,6 +48,12 @@ graph TD
   reports a request no client made.
 - **A set read never calls a legacy unfiltered reader.** `Services("")` means
   every tenant, so a set page fans out one project at a time.
+- **A row badge is opt-in by `AllProjects`.** A set page names the project on
+  every row; a single-project org and an unrestricted caller render the markup
+  they rendered before, which is what keeps the goldens still.
+- **`Orphaned` is a warning, not a grant.** A project-scoped link whose project
+  left its org reads `Orphaned` on `/orgs` and stays revocable, and the share
+  middleware still refuses it at use. The label never widens the scope.
 
 ## Current state (part of #33)
 
@@ -63,7 +69,7 @@ set in its own change with its own guard:
 | 2a-3 **done** | `/` Now and the `/share/{token}` landing | summary strip filtered to the set, `QueryLeaderboardForProjects`, `JobLeaderboardForProjects`, `ReleasesWithHealthForProjects` |
 | 2a-2 **done** | `/errors`, `/issues`, `/logs` | `IssueQuery.Projects` (one keyset over `project_key IN (?,…)`), `LevelsForProjects`, `LogLevelsForProjects`, `IssueSparklinesForProjects`, `LatestReleaseForProjects` |
 | 2a-5 **done** | `/performance`, `/performance/routes` | `JourneysForProjects` (one read), `RouteIndexForProjects` (fan-out), `RequestStatsForProjects` and `RequestP95DeltaForProjects` (merged samples); the routes page gains an org-wide latency strip that a single-project org does not render |
-| 2b | row badges, `/orgs` orphaned share status | none |
+| 2b **done** | row badges on `/errors`, `/issues`, `/releases`, `/jobs`, `/queries`, `/performance/routes`; `/orgs` orphaned share status | none — the toolbar's `AllProjects` and `ProjectsInOrg` already answer it |
 
 ## Failure modes
 
@@ -77,6 +83,9 @@ set in its own change with its own guard:
 | `?project=all` shows one project | the handler still calls `scopedPerf` or `scopedToolbar` | switch it to the set resolver, then bind `projectFilter()` |
 | A merged p95 names a request nobody made | two per-project percentiles were averaged | recompute from the merged sample |
 | The performance service dropdown names a foreign service | the page called `Services("")` | fan out over `projectFilter()` |
+| A multi-service list cannot say which project a row is from | the row template has no badge | add it inside the row's own cell, gated on `Toolbar.AllProjects` |
+| A share link points at a project that moved away | the link outlived its project's org | `/orgs` names it `Orphaned`; revoke it |
+| A list row gains a column only on a set page | the badge was written as its own `<td>` | put it inside an existing cell: a row must match its header |
 | A zero-project org gets 500 | resolver bypassed on that route | route it through `scopeToolbar` |
 
 ## Operations
