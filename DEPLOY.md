@@ -93,7 +93,7 @@ installer writes these for you.
 |---|---|
 | `-session-secret-file /data/session.key` | already set by the image's `CMD`; without it the session key is random per boot and every deploy logs the admins out |
 | `-cookie-secure` | set it when TLS terminates at a proxy: the connection here is then plain HTTP, so the cookie cannot be auto-marked Secure |
-| `-alerts-config /run/secrets/alerts.json` | mounted file, channels + rules (§ alerts) |
+| `-alerts-config /run/secrets/alerts.json` | channels and rules, seeded into the database **once**; after that Configure ▸ Alerts owns them |
 | a named volume | the SQLite file *is* the retention policy |
 | `-retention-days` | occurrences older than this are pruned; issues are kept |
 
@@ -215,6 +215,14 @@ docker compose exec monitor wget -qO- http://127.0.0.1:8000/ready
 - **Back up the volume before upgrading.** SQLite in WAL mode plus a running
   writer means a copy of `monitor.db` alone can be torn; copy
   `monitor.db`, `-wal` and `-shm` together, or stop the container first.
+- **Alerts moved into the database (schema 2026-12).** A `-alerts-config` file is
+  now a one-time seed: on the first boot of this version its channels and rules
+  are copied into org 1 and a `alerts_config_seeded` sentinel is written. Later
+  edits to that file change nothing — manage the channels and rules at
+  Configure ▸ Alerts, or press **Send test** to prove a channel still works.
+  The dispatcher runs on every boot now, so an install with no flag still
+  delivers once a channel exists. Existing `alerts_log` rows read as `sent`
+  and keep their cooldowns.
 - **Removed things stay removed.** The pre-#145 observability sink was deleted
   outright: a stale `LOG_STACK` entry naming it now fails log resolution. Check
   producer env for a leftover sink entry when upgrading an older install.

@@ -64,7 +64,7 @@ per-project strip, then the aggregates. Each aggregate table carries a Project
 column, so an all-projects row is attributable. The triage card that answers
 "new since release / p95 delta" survives on the single-project view. · `/queries` slow statements · `/jobs` queue/command
 health · `/orgs` organizations (create an org, move projects under it) ·
-`/keys` per-project ingest keys · `/settings` operator settings.
+`/keys` ingest keys · `/alerts` alert channels and rules · `/settings` operator settings.
 History: the pre-paths (`/issues`, `/logs`, `/profiles`, `/slowest`,
 `/traces`, `/traces/{id}`) keep serving the same content (Expand/Contract).
 ## Settings
@@ -74,8 +74,8 @@ profiles kept per project, and the ingest rate/burst. The process flags are
 **import-once defaults** — a key is seeded only when absent, so a value saved
 in the UI wins from then on, across restarts and redeploys. The retention loop
 re-reads its knobs every cycle, and the shaper re-reads the rate/burst rows
-every ten seconds, so every key is marked *live* on the page and a saved value
-applies without a restart.
+every ten seconds, so every key is *live* and a saved value applies without a
+restart. `/alerts` owns channels and rules; `-alerts-config` only seeds them once.
 ## Tenancy
 An **org** groups projects; every project carries an additive `org_id` and
 every project not explicitly assigned belongs to `Default`. Assignment never

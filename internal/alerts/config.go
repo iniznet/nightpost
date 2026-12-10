@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/iniznet/nightpost/internal/store"
 )
 
 // Config is the -alerts-config JSON document, hot-reloaded on mtime change.
@@ -17,7 +19,10 @@ type Config struct {
 }
 
 type Channel struct {
-	ID           string   `json:"id"`
+	ID string `json:"id"`
+	// Name is the operator's label from the DB row. It never comes from the JSON
+	// file, and it rides the delivery history so a renamed channel still reads.
+	Name         string   `json:"-"`
 	Type         string   `json:"type"` // "discord" | "email" | "slack" | "telegram" | "webhook"
 	Webhook      string   `json:"webhook"`
 	SMTPHost     string   `json:"smtp_host"`
@@ -37,6 +42,11 @@ type Channel struct {
 }
 
 type Rule struct {
+	// Name, OrgID and MutedUntil are DB-only: a JSON file carries the trigger, the
+	// row carries its identity inside a tenant.
+	Name            string   `json:"-"`
+	OrgID           int64    `json:"-"`
+	MutedUntil      int64    `json:"-"`
 	Type            string   `json:"type"` // new-issue | regression | count-window | p95-latency | heartbeat
 	Projects        []string `json:"projects"`
 	Channels        []string `json:"channels"`
@@ -154,6 +164,15 @@ func (c *Config) Channel(id string) *Channel {
 		}
 	}
 	return nil
+}
+
+// orgID answers the tenant this rule belongs to; a file-configured rule (tests,
+// and a volume that has not been seeded yet) belongs to the default org.
+func (r Rule) orgID() int64 {
+	if r.OrgID == 0 {
+		return store.DefaultOrgID
+	}
+	return r.OrgID
 }
 
 func (r Rule) cooldownMinutes() int {
