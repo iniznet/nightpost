@@ -191,7 +191,7 @@ routes stay unauthenticated-by-design and are gated by per-project ingest keys.
 Multi-tenancy (org → project hierarchy) and public-ingress hardening
 (per-project CORS, auto-provision throttling) are part of this server. Never serve the dashboard
 over plain HTTP at a public ingress without TLS. Read-only client shares live at `/share/{token}`;
-scope, revocation and the excluded surfaces are in [docs/share-links.md](docs/share-links.md). A project is created and verified at `/keys`; the states are in [docs/onboarding.md](docs/onboarding.md). Issue ownership, the audit timeline and the share-link visibility rule are in [docs/triage.md](docs/triage.md).
+scope, revocation and the excluded surfaces are in [docs/share-links.md](docs/share-links.md). A project is created and verified at `/keys`; the states are in [docs/onboarding.md](docs/onboarding.md). Issue ownership, the audit timeline and the share-link visibility rule are in [docs/triage.md](docs/triage.md). What storage keeps and what it drops is in [docs/retention.md](docs/retention.md).
 ## Out of scope (deliberate)
 - No APM rewrite, no external SaaS dependencies.
 - No runtime JavaScript in the UI (server-rendered HTML + inline CSS only).

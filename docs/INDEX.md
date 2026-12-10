@@ -7,6 +7,7 @@ One line per document. Read `README.md` for why there is no site generator.
 | [../WIRE_SPEC.md](../WIRE_SPEC.md) | you implement a producer, port a client, or ask whether a payload is legal |
 | [roles.md](roles.md) | you add a route, a page, or a query that must respect tenancy |
 | [alerts.md](alerts.md) | you change a channel, a rule, the dispatcher tick, or the delivery ledger |
+| [retention.md](retention.md) | you ask what the database keeps, or a table is growing |
 | [triage.md](triage.md) | you assign an issue, close it, read the activity timeline, or ask who did |
 | [onboarding.md](onboarding.md) | you register a project, or a new producer reports no data |
 | [digest.md](digest.md) | you change the weekly email, its schedule, or the printable report |
