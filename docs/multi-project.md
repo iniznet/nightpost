@@ -29,6 +29,14 @@ graph TD
 - **Empty project never reaches a query.** The legacy store queries spell
   `(? = '' OR project_key = ?)`, so an empty value means *every tenant*. An org
   with no projects is answered at the resolver, not in the store.
+- **The seal covers telemetry, not configuration.** A brand-new org owns no
+  projects, and creating the first one happens on a configure page, so
+  `/orgs`, `/keys`, `/alerts` and `/digest` opt into `scopedConfigure` and
+  reach the org with `Project` empty (#44). Every telemetry page keeps the
+  sealed empty state. The opt-in is per handler, so a telemetry screen cannot
+  inherit it by accident; each configure page still filters its own lists
+  through `projectScope(t)` or `canSeeProject`, so an empty project string
+  there yields zero rows, never every tenant.
 - **A foreign key answers 404, not 403.** A probe must not learn whether another
   org's project exists. Both `canSeeProject` and this resolver follow that rule.
 - **Single-project orgs are byte-identical to before.** `?project=` still
@@ -87,6 +95,8 @@ set in its own change with its own guard:
 | A share link points at a project that moved away | the link outlived its project's org | `/orgs` names it `Orphaned`; revoke it |
 | A list row gains a column only on a set page | the badge was written as its own `<td>` | put it inside an existing cell: a row must match its header |
 | A zero-project org gets 500 | resolver bypassed on that route | route it through `scopeToolbar` |
+| A zero-project org cannot create its first project | the configure page used `scopedToolbar` | use `scopedConfigure` (configure pages only) |
+| A telemetry page renders for a zero-project org | its handler calls `scopedConfigure` | configure pages only; telemetry keeps `scopeToolbar` and `scopedToolbarMulti` |
 
 ## Operations
 

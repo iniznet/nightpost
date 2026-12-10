@@ -269,7 +269,9 @@ func (s *server) handleKeyCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cross-origin create rejected", http.StatusForbidden)
 		return
 	}
-	t, ok := s.scopedToolbar(w, r)
+	// A configure page: an org with zero projects creates its FIRST project
+	// here, so this one call site opts into the empty-org path (#44).
+	t, ok := s.scopedConfigure(w, r)
 	if !ok {
 		return
 	}

@@ -2088,7 +2088,9 @@ func (s *server) handleOrgs(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) renderOrgs(w http.ResponseWriter, r *http.Request, extra map[string]any) {
 	sc := accessScope(r)
-	t, ok := s.scopedToolbar(w, r)
+	// A configure page: an org with zero projects must reach it to create the
+	// first one (#44).
+	t, ok := s.scopedConfigure(w, r)
 	if !ok {
 		return
 	}
@@ -2339,7 +2341,8 @@ func (s *server) handleKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) renderKeys(w http.ResponseWriter, r *http.Request, extra map[string]any) {
-	t, ok := s.scopedToolbar(w, r)
+	// A configure page: the first project is created from here (#44).
+	t, ok := s.scopedConfigure(w, r)
 	if !ok {
 		return
 	}
