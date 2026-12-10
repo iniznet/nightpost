@@ -666,11 +666,19 @@ var settingMeta = []struct {
 // handleSettings is the settings surface: every operator-tunable value
 // lives here instead of in a process flag.
 func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	// Operator settings are instance-wide: retention, ingest ceilings and the
+	// profile budget apply to every tenant at once.
+	if !s.requireSuperadmin(w, r) {
+		return
+	}
 	s.renderSettings(w, r, nil)
 }
 
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, extra map[string]any) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	data := s.baseData(r, t, PageSettings)
 	rows := make([]SettingRow, 0, len(settingMeta))
 	for _, m := range settingMeta {
@@ -713,6 +721,9 @@ func (s *server) defaultSetting(key string) string {
 }
 
 func (s *server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperadmin(w, r) {
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "malformed form", http.StatusBadRequest)
 		return
@@ -836,6 +847,12 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("POST /orgs/project/purge", s.handleProjectPurge)
 	page.HandleFunc("POST /orgs/project/delete", s.handleProjectDelete)
 	page.HandleFunc("POST /orgs/org/delete", s.handleOrgDelete)
+	// Member management. The org owner scope is enforced inside each handler,
+	// because the role lives on the membership row, not on the route.
+	page.HandleFunc("POST /orgs/member/create", s.handleMemberCreate)
+	page.HandleFunc("POST /orgs/member/role", s.handleMemberRole)
+	page.HandleFunc("POST /orgs/member/remove", s.handleMemberRemove)
+	page.HandleFunc("POST /orgs/user/delete", s.handleUserDelete)
 	page.HandleFunc("GET /settings", s.handleSettings)
 	page.HandleFunc("POST /settings/save", s.handleSettingsSave)
 	page.HandleFunc("GET /keys", s.handleKeys)
@@ -872,9 +889,19 @@ func baseData(st *store.Store, project string, page Page) map[string]any {
 // baseData carries the fields every page needs: the toolbar context, the nav
 // state, the ingest-health strip and the (short-cached) store figures.
 func (s *server) baseData(r *http.Request, t toolbar, page Page) map[string]any {
-	projects, err := s.st.ProjectsInOrg(s.orgID(t))
-	if err != nil {
-		log.Printf("projects: %v", err)
+	sc := accessScope(r)
+	// The projection is the caller's scope, never the install's full list. A
+	// super-admin keeps the old behaviour (org 0 = every project); everybody else
+	// sees the projects of the org the toolbar resolved to.
+	var projects []string
+	if sc.unrestricted() {
+		list, perr := s.st.ProjectsInOrg(s.orgID(t))
+		if perr != nil {
+			log.Printf("projects: %v", perr)
+		}
+		projects = list
+	} else {
+		projects = sc.projectsForOrg(s.orgID(t))
 	}
 	envs, err := s.st.Environments(t.Project)
 	if err != nil {
@@ -884,6 +911,7 @@ func (s *server) baseData(r *http.Request, t toolbar, page Page) map[string]any 
 	if err != nil {
 		log.Printf("orgs: %v", err)
 	}
+	orgs = sc.visibleOrgs(orgs)
 	section := page.section()
 	data := map[string]any{
 		"Projects":  projects,
@@ -901,6 +929,13 @@ func (s *server) baseData(r *http.Request, t toolbar, page Page) map[string]any 
 		"Scope":     section != "" && section != "configure",
 		"ScopeBar":  section != "",
 		"ScopeLine": scopeLine(t, orgs, section),
+		// Template gates. They are a courtesy, not the control: every mutating
+		// handler re-checks the role, so a rendered-off button is never the only
+		// thing standing between a viewer and a write.
+		"CanWrite":      sc.canWriteAny(),
+		"IsSuperadmin":  sc.unrestricted(),
+		"CanConfigure":  sc.unrestricted() || sc.canWriteAny(),
+		"CanManageOrgs": sc.ownsAnyOrg(),
 	}
 	if s.health.configured() {
 		data["Health"] = s.health.Snapshot()
@@ -980,7 +1015,10 @@ func (s *server) handleErrors(w http.ResponseWriter, r *http.Request) {
 // pseudo-issues out of the default stream (they live on the Logs tab); an
 // explicit `?type=` request restores them.
 func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
 	f := issueFilter{
 		Type:     q.Get("type"),
@@ -1072,9 +1110,21 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 		s.failStatus(w, r, http.StatusBadRequest, "bad id")
 		return
 	}
+	// A naked id is checked against the scope BEFORE anything renders: the answer
+	// is 404, so a foreign issue id confirms nothing about whether it exists.
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	issue, err := s.st.Issue(id)
 	if err != nil {
 		s.failStatus(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if !accessScope(r).canSeeProject(issue.ProjectKey) {
+		// A plain 404, not the rendered shell: the shell echoes the request URI,
+		// which would put the foreign id back into the response body.
+		http.NotFound(w, r)
 		return
 	}
 	occurrences, err := s.st.Occurrences(id, 20)
@@ -1082,7 +1132,6 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	t := parseToolbar(r.URL.Query())
 	// The detail link carries the list it came from (filters and all), so the
 	// way back lands where the reader was. A malformed or foreign value falls
 	// back to the section root rather than becoming an open redirect.
@@ -1114,7 +1163,10 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
 	f := issueFilter{
 		Level:   q.Get("level"),
@@ -1251,7 +1303,10 @@ func (f perfFilter) projectFilter() []string {
 // handleJourneys is /performance: which end-to-end paths exist, how slow they
 // are end-to-end, and which hop dominates each one.
 func (s *server) handleJourneys(w http.ResponseWriter, r *http.Request) {
-	f := parsePerfFilter(r.URL.Query())
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
 	data := s.perfData(r, f, PagePerformance)
 	data["Path"] = "/performance"
 	routes, _, err := s.routeInfo()
@@ -1289,7 +1344,10 @@ func (s *server) handleJourneys(w http.ResponseWriter, r *http.Request) {
 // handleRouteList is /performance/routes: which service's route is slow, and who
 // calls it.
 func (s *server) handleRouteList(w http.ResponseWriter, r *http.Request) {
-	f := parsePerfFilter(r.URL.Query())
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
 	data := s.perfData(r, f, PageRoutes)
 	data["Path"] = "/performance/routes"
 	routes, _, err := s.routeInfo()
@@ -1342,7 +1400,10 @@ func (s *server) handleRouteByID(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	f := parsePerfFilter(r.URL.Query())
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
 	data := s.perfData(r, f, PageRouteDetail)
 	data["Path"] = "/performance/routes"
 	routes, services, err := s.routeInfo()
@@ -1354,6 +1415,12 @@ func (s *server) handleRouteByID(w http.ResponseWriter, r *http.Request) {
 	project := info.Project
 	if project == "" {
 		project = f.Project
+	}
+	if !accessScope(r).canSeeProject(project) {
+		// A plain 404, not the rendered shell: the shell echoes the request URI,
+		// which would put the foreign project back into the response body.
+		http.NotFound(w, r)
+		return
 	}
 	in, err := s.journeyInputs(project, f.Entry, 200)
 	if err != nil {
@@ -1445,7 +1512,10 @@ func (s *server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		s.failStatus(w, r, http.StatusNotFound, "trace not found")
 		return
 	}
-	f := parsePerfFilter(r.URL.Query())
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
 	data := s.perfData(r, f, PageRequest)
 	data["Path"] = "/performance/requests/" + traceID
 	data["TraceID"] = traceID
@@ -1454,9 +1524,19 @@ func (s *server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The trace's OWN project decides, never the filter bar: a viewer's default
+	// project must not launder a foreign trace id into a rendered page.
+	traceProject := f.Project
+	if svc, ok := services[spans[0].ServiceID]; ok {
+		traceProject = svc.ProjectKey
+	}
+	if !accessScope(r).canSeeProject(traceProject) {
+		http.NotFound(w, r)
+		return
+	}
 	project := f.Project
-	if svc, ok := services[spans[0].ServiceID]; ok && project == "" {
-		project = svc.ProjectKey
+	if project == "" {
+		project = traceProject
 	}
 	// ?frames=all is the disclosure the plan fixes: the default attribution keeps
 	// application frames only, because a framework's own hot function is not a
@@ -1480,7 +1560,10 @@ func (s *server) handleRequest(w http.ResponseWriter, r *http.Request) {
 // handleReleases is /releases: which deploy, when it landed, and how much of the
 // fleet it is actually serving.
 func (s *server) handleReleases(w http.ResponseWriter, r *http.Request) {
-	f := parsePerfFilter(r.URL.Query())
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
 	data := s.perfData(r, f, PageReleases)
 	data["Path"] = "/releases"
 	points, err := s.st.ReleaseCrashPoints(f.projectFilter(), 20)
@@ -1526,7 +1609,10 @@ func (s *server) releaseSamples(rows []ReleaseRow, hours int) map[string]string 
 // handleJobs is /jobs: what is scheduled, when it last ran, when it is due, and
 // whether the run that was promised ever arrived.
 func (s *server) handleJobs(w http.ResponseWriter, r *http.Request) {
-	f := parsePerfFilter(r.URL.Query())
+	f, ok := s.scopedPerf(w, r)
+	if !ok {
+		return
+	}
 	data := s.perfData(r, f, PageJobs)
 	data["Path"] = "/jobs"
 	// The service dimension is carried by the shared bar but cannot narrow a job
@@ -1617,11 +1703,18 @@ type RouteTraceRow struct {
 // lands on the same walk an old bookmark carried, before route detail moved to
 // an id-addressed section page.
 func (s *server) handleRouteByQuery(w http.ResponseWriter, r *http.Request) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	route := strings.TrimSpace(r.URL.Query().Get("route"))
 	project := strings.TrimSpace(r.URL.Query().Get("project"))
 	if project == "" {
 		project = t.Project
+	}
+	if !accessScope(r).canSeeProject(project) {
+		http.NotFound(w, r)
+		return
 	}
 	if route == "" {
 		s.failStatus(w, r, http.StatusBadRequest, "missing route")
@@ -1728,13 +1821,20 @@ func (s *server) handleProfileDetail(
 		s.failStatus(w, r, http.StatusNotFound, "not found")
 		return
 	}
+	if !accessScope(r).canSeeProject(profile.ProjectKey) {
+		http.NotFound(w, r)
+		return
+	}
 	var maxSelf float64
 	for _, h := range profile.Hotspots {
 		if h.SelfMs > maxSelf {
 			maxSelf = h.SelfMs
 		}
 	}
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	data := s.baseData(r, t, PagePerformance)
 	data["Profile"] = profile
 	data["SpanRows"] = buildSpanRows(profile)
@@ -1756,7 +1856,18 @@ func (s *server) handleTraceDetail(w http.ResponseWriter, r *http.Request) {
 		s.failStatus(w, r, http.StatusNotFound, "not found")
 		return
 	}
-	t := parseToolbar(r.URL.Query())
+	// One trace can carry legs from several projects, so EVERY leg must be in
+	// scope; a partially visible request would leak the foreign hop's route name.
+	for _, leg := range legs {
+		if !accessScope(r).canSeeProject(leg.ProjectKey) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	data := s.baseData(r, t, PageTrace)
 	data["Trace"] = buildTraceView(legs)
 	data["TraceID"] = id
@@ -1769,7 +1880,10 @@ func (s *server) handleTraceDetail(w http.ResponseWriter, r *http.Request) {
 // outlives one route, so the reader asks "what statement costs the most" on a
 // surface of its own (tracker #658).
 func (s *server) handleQueries(w http.ResponseWriter, r *http.Request) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	data := s.baseData(r, t, PageQueries)
 	aggs, err := s.st.QueryLeaderboard(t.Project, t.Hours(), 50)
 	if err != nil {
@@ -1807,22 +1921,56 @@ func (s *server) handleQueries(w http.ResponseWriter, r *http.Request) {
 // under it. Assignment is additive — the project key and its ingest key are
 // never touched, so no producer is reconfigured to become tenanted.
 func (s *server) handleOrgs(w http.ResponseWriter, r *http.Request) {
+	// Owners manage their own orgs; a super-admin manages every one. An admin or a
+	// viewer never reaches this page, and the answer is 403 because the page
+	// itself is not a secret.
+	if !accessScope(r).ownsAnyOrg() {
+		s.failStatus(w, r, http.StatusForbidden, "only an org owner can open Organisations")
+		return
+	}
 	s.renderOrgs(w, r, nil)
 }
 
 func (s *server) renderOrgs(w http.ResponseWriter, r *http.Request, extra map[string]any) {
-	t := parseToolbar(r.URL.Query())
+	sc := accessScope(r)
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	data := s.baseData(r, t, PageOrgs)
 	orgs, err := s.st.ListOrgs()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	// An org owner sees only their own orgs; the member tables are read for the
+	// same set, so the page can never render a foreign membership list.
+	orgs = sc.visibleOrgs(orgs)
 	projects, err := s.st.ListProjects()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if !sc.unrestricted() {
+		owned := make([]store.Project, 0, len(projects))
+		for _, p := range projects {
+			if sc.canSeeProject(p.Key) {
+				owned = append(owned, p)
+			}
+		}
+		projects = owned
+	}
+	members := make(map[int64][]store.OrgMember, len(orgs))
+	for _, o := range orgs {
+		list, merr := s.st.OrgMembers(o.ID)
+		if merr != nil {
+			s.fail(w, r, merr)
+			return
+		}
+		members[o.ID] = list
+	}
+	data["Members"] = members
+	data["Roles"] = []string{store.RoleViewer, store.RoleAdmin, store.RoleOwner}
 	assign, err := s.st.ProjectOrgMap()
 	if err != nil {
 		s.fail(w, r, err)
@@ -1848,6 +1996,9 @@ func (s *server) renderOrgs(w http.ResponseWriter, r *http.Request, extra map[st
 }
 
 func (s *server) handleOrgCreate(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperadmin(w, r) {
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "malformed form", http.StatusBadRequest)
 		return
@@ -1871,6 +2022,9 @@ func (s *server) handleOrgCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleOrgAssign(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperadmin(w, r) {
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "malformed form", http.StatusBadRequest)
 		return
@@ -1899,7 +2053,10 @@ func (s *server) handleOrgAssign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	hours := t.Hours()
 	data := s.baseData(r, t, PageDashboard)
 	summaries, err := s.st.DashboardSummaries(hours)
@@ -1994,11 +2151,21 @@ func (s *server) projectCard(row store.DashboardRow, hours int, env string) Proj
 }
 
 func (s *server) handleKeys(w http.ResponseWriter, r *http.Request) {
+	// Keys are an operational secret for the tenant that owns the project. An
+	// owner/admin manages its own org's keys; a viewer reads neither the page nor
+	// the secret.
+	if !accessScope(r).canWriteAny() {
+		s.failStatus(w, r, http.StatusForbidden, "your role cannot manage ingest keys")
+		return
+	}
 	s.renderKeys(w, r, nil)
 }
 
 func (s *server) renderKeys(w http.ResponseWriter, r *http.Request, extra map[string]any) {
-	t := parseToolbar(r.URL.Query())
+	t, ok := s.scopedToolbar(w, r)
+	if !ok {
+		return
+	}
 	data := s.baseData(r, t, PageKeys)
 	projects, err := s.st.ListProjects()
 	if err != nil {
@@ -2037,6 +2204,9 @@ func (s *server) handleKeyRotate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "project required", http.StatusBadRequest)
 		return
 	}
+	if !s.requireProjectWrite(w, r, project) {
+		return
+	}
 	secret, err := s.st.RotateIngestKey(project)
 	if err != nil {
 		s.fail(w, r, err)
@@ -2062,6 +2232,9 @@ func (s *server) handleKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	project := strings.TrimSpace(r.FormValue("project"))
 	if project == "" {
 		http.Error(w, "project required", http.StatusBadRequest)
+		return
+	}
+	if !s.requireProjectWrite(w, r, project) {
 		return
 	}
 	if err := s.st.RevokeIngestKey(project); err != nil {
@@ -2092,6 +2265,9 @@ func (s *server) handleKeyOrigin(w http.ResponseWriter, r *http.Request) {
 	project := strings.TrimSpace(r.FormValue("project"))
 	if project == "" {
 		http.Error(w, "project required", http.StatusBadRequest)
+		return
+	}
+	if !s.requireProjectWrite(w, r, project) {
 		return
 	}
 	normalized, err := store.NormalizeCORSOrigins(r.FormValue("cors_origin"))
@@ -2380,6 +2556,11 @@ func (s *server) resolveHandler(resolved bool) http.HandlerFunc {
 		}
 		if issue.Type != "error" {
 			s.failStatus(w, r, http.StatusBadRequest, "only exceptions have a resolve state")
+			return
+		}
+		// Triage is a write: an owner/admin of the issue's org may do it, a viewer
+		// may not, and a foreign issue is not theirs to close either way.
+		if !s.requireProjectWrite(w, r, issue.ProjectKey) {
 			return
 		}
 		if err := s.st.SetResolved(id, resolved); err != nil {

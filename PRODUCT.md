@@ -29,8 +29,7 @@ defect, where, since when".
 - A reader asking "why is my data missing?" gets an answer from the page
   footer, not from a support thread.
 ## Surface map (Operate mode)
-Four destinations — **Now · Errors · Performance · Configure** — because a data
-surface and a configuration surface are different jobs. Every page carries the
+Six destinations — **Now · Errors · Performance · Releases · Jobs · Configure**. Every page carries the
 same sticky bar: destinations on line one, scope on line two. Scope is stated in
 words under the page title ("backend · 24h · production"), and every filter form
 carries the full scope through one shared partial, so a page filter can never
@@ -85,9 +84,13 @@ the ingest surface stays project-grain and budgets stay per project (the
 profile keep-window is per project, so a noisy sibling cannot evict another
 org's profiles and traces). Dashboard accounts get a role per org
 (`owner` / `admin` / `viewer`), seeded from the M4 single admin as owner of
-`Default`. Selecting an org in the toolbar scopes the project list,
-dashboard and keys pages; the org hierarchy is NOT an authentication
-boundary yet — role enforcement lands with the settings pages.
+`Default`.
+
+**The org hierarchy is an authentication boundary.** `users.is_superadmin` marks an
+instance-wide account, promoted once for pre-existing accounts (sentinel
+`tenancy_superadmin_migrated`). An org role then decides everything else: a foreign
+org or project answers 404, every viewer POST answers 403, a role change revokes the
+cookie, and the last super-admin cannot be deleted. Matrix: DESIGN.md §Roles.
 ## Scale: the single-node ceiling
 Every ingest write serializes through ONE SQLite WAL writer, so "how many apps
 can one binary take?" has a measurable answer rather than a vibe. Measured on

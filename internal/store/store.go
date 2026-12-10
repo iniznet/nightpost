@@ -159,6 +159,15 @@ CREATE INDEX IF NOT EXISTS idx_occurrences_issue ON occurrences(issue_id, seen_a
 		rdb.Close()
 		return nil, err
 	}
+	// Promote every pre-existing account to super-admin ONCE, guarded by a
+	// settings sentinel. It must run before SeedMemberships, which now seeds
+	// only super-admins: otherwise a client viewer would become an owner of
+	// the default org on the next boot.
+	if err := migrateSuperadmin(wdb); err != nil {
+		wdb.Close()
+		rdb.Close()
+		return nil, err
+	}
 	s := &Store{wdb: wdb, rdb: rdb, limWindows: map[string]*limWindow{}}
 	s.MaxOccPerMin.Store(30)
 	// the default org and its memberships are seeded BEFORE projects are
@@ -210,6 +219,10 @@ func migrate(db *sql.DB) error {
 	pw_hash TEXT NOT NULL,
 	created_at INTEGER NOT NULL DEFAULT 0,
 	sessions_valid_after INTEGER NOT NULL DEFAULT 0)`},
+		// The instance-wide flag the tenancy increment turns load-bearing. It is
+		// added AFTER the table create above, because an ALTER on a table that
+		// does not exist yet is the one ordering mistake this slice can make.
+		{"users.is_superadmin", `ALTER TABLE users ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0`},
 		{"issues.resolved_at", `ALTER TABLE issues ADD COLUMN resolved_at INTEGER NOT NULL DEFAULT 0`},
 		// the issues table IS the defect list and is never pruned, while every
 		// distinct log message adds a row (measured: 20,000 rows for one chatty app

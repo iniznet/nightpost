@@ -3,13 +3,14 @@
 {{define "heading"}}Organisations{{end}}
 {{define "content"}}
 <p class="faint">An org groups projects. Assignment is additive: a project keeps its key and its producer configuration — only the dashboard projection changes. Every project not assigned here belongs to <b>Default</b>.</p>
+{{if not .IsSuperadmin}}<p class="faint">You manage the orgs you own. Org creation, project assignment and project deletion stay with the operator.</p>{{end}}
 {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
 {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
 {{if .Notice}}<p class="form-notice">{{.Notice}}</p>{{end}}
 <form class="filterbar" method="post" action="/orgs/create" id="new-org">
-  <span class="label">new org</span>
-  <input name="name" placeholder="Name" required>
-  <input name="slug" placeholder="slug (optional)">
+  <label class="label" for="no-name">new org</label>
+  <input id="no-name" name="name" aria-label="Org name" required>
+  <input name="slug" aria-label="Org slug (optional)">
   <button>Create</button>
 </form>
 <h2>Orgs</h2>
@@ -41,6 +42,54 @@
 </tbody>
 </table>
 {{end}}
+{{if .CanManageOrgs}}
+<h2>Members</h2>
+<p class="faint">A client account belongs to one org and carries one role. <b>viewer</b> reads telemetry only. <b>owner</b> and <b>admin</b> also triage issues and manage that org's ingest keys. Only a super-admin can create an owner or delete an account.</p>
+{{range .Orgs}}
+{{$org := .}}
+<h3>{{.Name}} <span class="dim mono">{{.Slug}}</span></h3>
+<form class="filterbar" method="post" action="/orgs/member/create">
+  <input type="hidden" name="org" value="{{.Slug}}">
+  <span class="label">new member</span>
+  <label class="label" for="nm-email">email</label>
+  <input id="nm-email" name="email" type="email" size="26" required>
+  <label class="label" for="nm-password">password</label>
+  <input id="nm-password" name="password" type="password" size="18" autocomplete="new-password" required>
+  <select name="role">{{range $.Roles}}<option value="{{.}}"{{if eq . "viewer"}} selected{{end}}>{{.}}</option>{{end}}</select>
+  <button>Add member</button>
+</form>
+{{$members := index $.Members .ID}}
+{{if $members}}
+<table>
+<thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Change</th><th scope="col">Remove</th></tr></thead>
+<tbody>
+{{range $members}}
+<tr>
+  <td class="mono">{{.Email}}</td>
+  <td><form method="post" action="/orgs/member/role" class="filterbar" style="margin:0">
+    <input type="hidden" name="org" value="{{$org.Slug}}">
+    <input type="hidden" name="user" value="{{.UserID}}">
+    <select name="role">{{range $.Roles}}<option value="{{.}}"{{if eq . $.Role}} selected{{end}}>{{.}}</option>{{end}}</select>
+    <button type="submit">Save</button>
+  </form></td>
+  <td><form method="post" action="/orgs/member/role" class="filterbar" style="margin:0">
+    <input type="hidden" name="org" value="{{$org.Slug}}">
+    <input type="hidden" name="user" value="{{.UserID}}">
+    <input type="hidden" name="role" value="viewer">
+    <button type="submit" title="set this member back to viewer">Downgrade</button>
+  </form></td>
+  <td><form method="post" action="/orgs/member/remove" class="filterbar" style="margin:0" onsubmit="return true">
+    <input type="hidden" name="org" value="{{$org.Slug}}">
+    <input type="hidden" name="user" value="{{.UserID}}">
+    <button type="submit">Remove</button>
+  </form></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No members yet. Add the client's account above.</p>{{end}}
+{{end}}
+{{end}}
 <h2>Project assignment</h2>
 {{if .ProjectRows}}
 <table>
@@ -64,12 +113,12 @@
     {{if $p}}{{if $p.Done}}<span class="dim">last purge {{$p.Action}} finished · {{$p.Removed}} rows</span>{{else}}<span class="dim">purging ({{$p.Step}}/{{$p.Steps}}) · {{$p.Removed}} rows</span>{{end}}{{else}}
     <form method="post" action="/orgs/project/purge" class="filterbar" style="margin:0">
       <input type="hidden" name="project" value="{{.Key}}">
-      <input name="confirm" placeholder="type {{.Key}}" size="14" required>
+      <input name="confirm" aria-label="Type the project key to confirm clearing its data" title="type {{.Key}}" size="14" required>
       <button type="submit" title="delete every event for this project, keep the project and its key">Clear data</button>
     </form>
     <form method="post" action="/orgs/project/delete" class="filterbar" style="margin:0">
       <input type="hidden" name="project" value="{{.Key}}">
-      <input name="confirm" placeholder="type {{.Key}}" size="14" required>
+      <input name="confirm" aria-label="Type the project key to confirm deleting the project" title="type {{.Key}}" size="14" required>
       <button type="submit" title="clear the data, then remove the project row">Delete</button>
     </form>
     {{end}}
