@@ -1246,7 +1246,11 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	uc, _ := s.st.UserCounts([]int64{issue.ID})
 	data["ImpactedUsers"] = uc[issue.ID]
-	data["Views"] = buildOccViews(occurrences, t.Share != "")
+	// R2-4: symbolication is a render step, so ingest pays nothing for it and a
+	// missing map leaves the frame as the producer sent it.
+	views := buildOccViews(occurrences, t.Share != "")
+	s.symbolicateViews(views, issue.ProjectKey, t.Share != "")
+	data["Views"] = views
 
 	// S6: the accountability surface. A share link gets state and time only;
 	// staff emails and free-text notes never cross that boundary.

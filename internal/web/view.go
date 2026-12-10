@@ -9,16 +9,36 @@ import (
 	"strings"
 	"time"
 
+	"bytes"
+	"compress/gzip"
+	"io"
+
+	"github.com/iniznet/nightpost/internal/sourcemap"
 	"github.com/iniznet/nightpost/internal/store"
 )
 
 // OccView is a UI-shaped occurrence: the handler layer extracts stacks,
 // fields and raw JSON from the stored payload so the templates never walk
 // raw JSON structures.
+// Frame is one line of a stack. The raw location is what the producer sent; the
+// Orig* fields are what it maps to once a source map resolves it, which happens
+// at render time only (R2-4).
 type Frame struct {
 	Func string
 	File string
 	Line string
+	Col  int
+
+	// Mapped is set when a stored source map resolved this frame.
+	Mapped   bool
+	OrigFile string
+	OrigLine int
+	OrigCol  int
+	OrigFunc string
+	// Context is the +/-2 bundled source lines around the mapped line. It is
+	// empty when the map carries no sourcesContent, and always empty on a share
+	// request: the location is a debugging aid, the source is the client's own.
+	Context []sourcemap.ContextLine
 }
 
 type KV struct {
@@ -33,6 +53,9 @@ type OccView struct {
 	Fields []KV
 	Stack  []Frame
 	Raw    string
+	// Release is the build the event came from: the key a source map is looked
+	// up by (R2-4). It rides the fields too, but the lookup needs the raw value.
+	Release string
 	// The wire context the producer sent with the event (R2-3). Tags and
 	// runtime are safe for a share link; User, Headers and Extra are staff only.
 	Tags        []KV
@@ -43,8 +66,8 @@ type OccView struct {
 	Extra       []KV
 }
 
-var jsFrameRe = regexp.MustCompile(`^(?:at\s+)?(.+?)\s*\((.+?):(\d+)(?::\d+)?\)$`)
-var jsFrameRe2 = regexp.MustCompile(`^(?:at\s+)?(.+?):(\d+)(?::\d+)?$`)
+var jsFrameRe = regexp.MustCompile(`^(?:at\s+)?(.+?)\s*\((.+?):(\d+)(?::(\d+))?\)$`)
+var jsFrameRe2 = regexp.MustCompile(`^(?:at\s+)?(.+?):(\d+)(?::(\d+))?$`)
 
 // buildOccViews converts store.Occurrences rows into renderable views.
 func buildOccViews(entries []map[string]any, share bool) []OccView {
@@ -149,6 +172,9 @@ const breadcrumbLimit = 25
 func wireContext(payload map[string]any, v *OccView, share bool) {
 	if payload == nil {
 		return
+	}
+	if rel, ok := payload["release"].(string); ok {
+		v.Release = rel
 	}
 	if tags, ok := payload["tags"].(map[string]any); ok {
 		v.Tags = flatten(redactMap(tags), 20)
@@ -272,12 +298,22 @@ func fillJSError(p map[string]any, v *OccView) {
 
 func parseJSFrame(line string) Frame {
 	if m := jsFrameRe.FindStringSubmatch(line); m != nil {
-		return Frame{Func: m[1], File: m[2], Line: m[3]}
+		return Frame{Func: m[1], File: m[2], Line: m[3], Col: atoiOr0(m[4])}
 	}
 	if m := jsFrameRe2.FindStringSubmatch(line); m != nil {
-		return Frame{File: m[1], Line: m[2]}
+		return Frame{File: m[1], Line: m[2], Col: atoiOr0(m[3])}
 	}
 	return Frame{Func: line}
+}
+
+// atoiOr0 parses an optional numeric group: an absent column is 0, never an
+// error, because a frame without one is legal.
+func atoiOr0(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // fillLog extracts the Monolog record shape.
@@ -1008,4 +1044,85 @@ func sparkBox(points []float64, w, h float64) string {
 		pts = append(pts, fmt.Sprintf("%.1f,%.1f", x, y))
 	}
 	return strings.Join(pts, " ")
+}
+
+// ---------------------------------------------------------------------------
+// Source-map symbolication (R2-4).
+// ---------------------------------------------------------------------------
+
+// symbolicateViews rewrites every mapped stack frame to its original location.
+// It runs at render time only: ingest never pays for a map, and a broken or
+// missing map leaves the raw frame exactly as the producer sent it.
+//
+// The lookup is scoped by the ISSUE's project, never by the request: a map
+// uploaded under one tenant can never resolve another tenant's frame.
+func (s *server) symbolicateViews(views []OccView, project string, share bool) {
+	cache := make(map[string]*sourcemap.Map, 4)
+	for vi := range views {
+		v := &views[vi]
+		if v.Release == "" {
+			continue
+		}
+		for fi := range v.Stack {
+			fr := &v.Stack[fi]
+			if fr.File == "" || fr.Line == "" {
+				continue
+			}
+			name, err := sourcemap.NormalizeFilename(fr.File)
+			if err != nil {
+				continue
+			}
+			key := v.Release + "\x00" + name
+			m, seen := cache[key]
+			if !seen {
+				m = s.loadSourcemap(project, v.Release, name)
+				cache[key] = m
+			}
+			if m == nil {
+				continue
+			}
+			line := atoiOr0(fr.Line)
+			if line <= 0 {
+				continue
+			}
+			res, ok := m.Resolve(line-1, fr.Col)
+			if !ok {
+				continue
+			}
+			fr.Mapped = true
+			fr.OrigFile, fr.OrigLine, fr.OrigCol, fr.OrigFunc = res.File, res.Line, res.Col, res.Func
+			if !share {
+				fr.Context = res.Context
+			}
+		}
+	}
+}
+
+// loadSourcemap reads and decodes one map, returning nil for every failure: a
+// missing map, a storage error and a corrupt payload all degrade to the raw
+// frame, because a debugging aid must never break the page it explains.
+func (s *server) loadSourcemap(project, release, filename string) *sourcemap.Map {
+	gz, err := s.st.Sourcemap(project, release, filename)
+	if err != nil {
+		return nil
+	}
+	raw, err := gunzipBytes(gz)
+	if err != nil {
+		return nil
+	}
+	m, err := sourcemap.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	return m
+}
+
+// gunzipBytes decompresses one stored map blob.
+func gunzipBytes(gz []byte) ([]byte, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	return io.ReadAll(zr)
 }

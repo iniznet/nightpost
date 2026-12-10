@@ -219,6 +219,12 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// R2-4: a source map is the largest row this database holds, so it ages out
+	// on the same window as the telemetry it explains.
+	nMaps, err := s.PruneSourcemapsBefore(rundown)
+	if err != nil {
+		return "", err
+	}
 	// Archiving runs AFTER the prunes, so an issue whose occurrences this cycle
 	// just removed becomes eligible in the same pass.
 	n4, err := s.ArchiveStaleIssues(days)
@@ -228,5 +234,5 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if rows, err := s.wdb.Query(`PRAGMA wal_checkpoint(TRUNCATE)`); err == nil {
 		rows.Close()
 	}
-	return fmt.Sprintf("retention: pruned %d old + %d over-cap occurrences + %d alerts, %d spans, %d sessions, %d envelopes, %d journeys + %d hops, %d audit rows older than %d days, archived %d stale issues, profiles kept <= %d per project", n1, n2, n3, nSpans, nSessions, nEnvelopes, nJourneys, nHops, nAudit, auditDays, n4, keepProfiles), nil
+	return fmt.Sprintf("retention: pruned %d old + %d over-cap occurrences + %d alerts, %d spans, %d sessions, %d envelopes, %d journeys + %d hops, %d audit rows older than %d days, %d source maps, archived %d stale issues, profiles kept <= %d per project", n1, n2, n3, nSpans, nSessions, nEnvelopes, nJourneys, nHops, nAudit, auditDays, nMaps, n4, keepProfiles), nil
 }

@@ -23,6 +23,7 @@ One line per document. Read `README.md` for why there is no site generator.
 | [write-your-own-sdk.md](write-your-own-sdk.md) | you want a client nobody has written yet |
 | [multi-project.md](multi-project.md) | you change project scope, a store query that filters by project, or ask why an org sees nothing |
 | [share-links.md](share-links.md) | you mint, scope, expire or revoke a read-only client share link |
+| [sourcemaps.md](sourcemaps.md) | you upload a source map, or a minified frame stays minified |
 | [README.md](README.md) | you want the docs convention and the screenshot gallery |
 | [../DEPLOY.md](../DEPLOY.md) | you install, expose, upgrade or recover an instance |
 | [../PRODUCT.md](../PRODUCT.md) | you need the product context of record |

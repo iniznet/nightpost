@@ -200,6 +200,9 @@ func main() {
 	mux.HandleFunc("POST /ingest/{project}/job", chain(ingest.PathProject, ingest.JobHandler(st)))
 	mux.HandleFunc("POST /ingest/{project}/release", chain(ingest.PathProject, ingest.ReleaseHandler(st)))
 	mux.HandleFunc("POST /ingest/{project}/session", chain(ingest.PathProject, ingest.SessionHandler(st)))
+	// R2-4: source maps are a write, so they ride the same chain as every other
+	// ingest route: ingress ceiling, key gate, then the per-project shaper.
+	mux.HandleFunc("POST /ingest/{project}/sourcemaps", chain(ingest.PathProject, ingest.SourcemapHandler(st)))
 	// OpenTelemetry collectors, JSON only. The collector is configured with ONE
 	// endpoint, so the project travels as ?project= instead of a path segment and
 	// falls back to the install's first project.

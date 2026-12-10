@@ -105,7 +105,7 @@
     {{if .Breadcrumbs}}<div class="kv"><span class="faint">breadcrumbs</span>{{range .Breadcrumbs}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
     {{if .Headers}}<div class="kv"><span class="faint">request headers</span>{{range .Headers}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
     {{if .Extra}}<div class="kv"><span class="faint">extra</span>{{range .Extra}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
-    {{if .Stack}}<div class="stack">{{range .Stack}}<div class="frame"><span class="fn">{{if .Func}}{{.Func}}{{else}}?{{end}}</span><span class="loc">{{if .File}}{{.File}}:{{.Line}}{{else}}—{{end}}</span></div>{{end}}</div>{{end}}
+    {{if .Stack}}<div class="stack">{{range .Stack}}<div class="frame">{{if .Mapped}}<div class="fn">{{if .OrigFunc}}{{.OrigFunc}}{{else if .Func}}{{.Func}}{{else}}?{{end}}</div><div class="loc">{{.OrigFile}}:{{.OrigLine}}:{{.OrigCol}}</div><div class="chip-note">from {{.File}}:{{.Line}}{{if .Col}}:{{.Col}}{{end}}</div>{{if .Context}}<div class="kv"><span class="faint">source</span>{{range .Context}}<span class="k">{{.N}}</span><span class="v mono">{{.Text}}</span>{{end}}</div>{{end}}{{else}}<span class="fn">{{if .Func}}{{.Func}}{{else}}?{{end}}</span><span class="loc">{{if .File}}{{.File}}:{{.Line}}{{else}}—{{end}}</span>{{end}}</div>{{end}}</div>{{end}}
     {{if .Raw}}<details><summary class="raw-toggle">raw payload</summary><pre>{{.Raw}}</pre></details>{{end}}
   </div>
 </details>

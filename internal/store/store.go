@@ -517,6 +517,19 @@ END`},
 	INSERT INTO issues_fts(issues_fts, rowid, title, exception_class, fingerprint, channel)
 	VALUES ('delete', old.id, old.title, old.exception_class, old.fingerprint, old.channel);
 END`},
+		// R2-4: one map per (project, release, filename). The row is a gzipped
+		// blob, so the caps and the retention window are the only bound on it.
+		{"sourcemaps", `CREATE TABLE IF NOT EXISTS sourcemaps (
+	id INTEGER PRIMARY KEY,
+	project_key TEXT NOT NULL,
+	release TEXT NOT NULL,
+	filename TEXT NOT NULL,
+	map_gzip BLOB NOT NULL,
+	size_bytes INTEGER NOT NULL,
+	created_at INTEGER NOT NULL,
+	UNIQUE(project_key, release, filename))`},
+		{"idx_sourcemaps_release", `CREATE INDEX IF NOT EXISTS idx_sourcemaps_release ON sourcemaps(project_key, release)`},
+		{"idx_sourcemaps_created", `CREATE INDEX IF NOT EXISTS idx_sourcemaps_created ON sourcemaps(created_at)`},
 	} {
 		if _, err := db.Exec(m.stmt); err != nil {
 			// Idempotent: only "already applied" failures may pass through.

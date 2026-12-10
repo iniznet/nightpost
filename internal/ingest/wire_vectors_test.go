@@ -130,6 +130,12 @@ func runWireVector(t *testing.T, path string) {
 		assertWireRelease(t, st, v)
 	case "session":
 		assertWireSession(t, st, v)
+	case "sourcemap":
+		// R2-4: the vector proves the endpoint stored the map under the
+		// normalised filename, keyed by project and release.
+		if _, err := st.Sourcemap(v.Project, v.Expect.Version, "assets/app.js"); err != nil {
+			t.Fatalf("no source map stored for %s/%s: %v", v.Project, v.Expect.Version, err)
+		}
 	default:
 		t.Fatalf("unknown assertion %q — a vector that asserts nothing is not a vector", v.Expect.Assert)
 	}
@@ -160,6 +166,8 @@ func wireHandler(t *testing.T, route string, st *store.Store) http.HandlerFunc {
 		return ReleaseHandler(st)
 	case "session":
 		return SessionHandler(st)
+	case "sourcemaps":
+		return SourcemapHandler(st)
 	}
 	t.Fatalf("no handler wired for route %q — a new ingest route must add a vector leg", route)
 	return nil
