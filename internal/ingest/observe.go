@@ -47,8 +47,15 @@ func Observe(project func(*http.Request) string, next http.HandlerFunc) http.Han
 		next(rec, r)
 
 		signal := signalForPath(r.URL.Path)
-		if rec.code < 400 && signal != "" {
-			Metrics.Accepted(project(r), signal)
+		if signal == "" {
+			return
 		}
+		if rec.code < 400 {
+			Metrics.Accepted(project(r), signal)
+			return
+		}
+		// The gate, the CORS check and the shaper all answer BEFORE this
+		// wrapper, so a refusal here is the handler rejecting the payload.
+		Metrics.PayloadRejected(project(r))
 	}
 }

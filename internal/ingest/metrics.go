@@ -42,8 +42,9 @@ type Telemetry struct {
 // Snapshot is one row of the diagnostics table: live counters plus last seen.
 type Snapshot struct {
 	ProjectKey    string
-	Accepted      int64
-	AuthRejected  int64
+	Accepted        int64
+	RejectedPayload int64
+	AuthRejected    int64
 	CORSRejected  int64
 	RateLimited   int64
 	Dropped       int64
@@ -56,11 +57,13 @@ type Snapshot struct {
 	LastAuthRejectAt int64
 	LastCORSRejectAt int64
 	LastRateLimitAt  int64
+	LastRejectedAt   int64
 }
 
 type counters struct {
-	accepted     atomic.Int64
-	authRejected atomic.Int64
+	accepted        atomic.Int64
+	rejectedPayload atomic.Int64
+	authRejected    atomic.Int64
 	corsRejected atomic.Int64
 	rateLimited  atomic.Int64
 	dropped      atomic.Int64
@@ -74,6 +77,7 @@ type counters struct {
 	lastAuth     atomic.Int64
 	lastCORS     atomic.Int64
 	lastRate     atomic.Int64
+	lastRejected atomic.Int64
 
 	// dirty marks the project for the next persistence flush.
 	dirty atomic.Bool
@@ -218,6 +222,15 @@ func (m *ProjectMetrics) RateLimited(project string) {
 	c.lastRate.Store(time.Now().Unix())
 }
 
+// PayloadRejected records a request the handler itself refused (malformed
+// JSON, an oversized body). It is counted apart from auth, CORS and throttling
+// so a broken producer reads as broken, not as "waiting for first event".
+func (m *ProjectMetrics) PayloadRejected(project string) {
+	c := m.entry(project)
+	c.rejectedPayload.Add(1)
+	c.lastRejected.Store(time.Now().Unix())
+}
+
 func (m *ProjectMetrics) Dropped(project string) {
 	m.entry(project).dropped.Add(1)
 }
@@ -239,8 +252,9 @@ func (m *ProjectMetrics) Snapshot() []Snapshot {
 	add := func(key string, c *counters) {
 		out = append(out, Snapshot{
 			ProjectKey:    key,
-			Accepted:      c.accepted.Load(),
-			AuthRejected:  c.authRejected.Load(),
+			Accepted:        c.accepted.Load(),
+			RejectedPayload: c.rejectedPayload.Load(),
+			AuthRejected:    c.authRejected.Load(),
 			CORSRejected:  c.corsRejected.Load(),
 			RateLimited:   c.rateLimited.Load(),
 			Dropped:       c.dropped.Load(),
@@ -253,6 +267,7 @@ func (m *ProjectMetrics) Snapshot() []Snapshot {
 			LastAuthRejectAt: c.lastAuth.Load(),
 			LastCORSRejectAt: c.lastCORS.Load(),
 			LastRateLimitAt:  c.lastRate.Load(),
+			LastRejectedAt:   c.lastRejected.Load(),
 		})
 	}
 	for key, c := range m.entries {

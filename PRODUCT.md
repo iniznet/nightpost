@@ -189,9 +189,9 @@ The dashboard is auth-gated by an HMAC session cookie with first-run `/setup`
 that closes permanently once the first admin exists; `/up` and the ingest
 routes stay unauthenticated-by-design and are gated by per-project ingest keys.
 Multi-tenancy (org → project hierarchy) and public-ingress hardening
-(per-project CORS, auto-provision throttling) are part of this server. Never serve
-. Never serve the dashboard over plain HTTP at a
-public ingress without TLS. Read-only client shares live at `/share/{token}`; scope, revocation and the excluded surfaces are in [docs/share-links.md](docs/share-links.md).
+(per-project CORS, auto-provision throttling) are part of this server. Never serve the dashboard
+over plain HTTP at a public ingress without TLS. Read-only client shares live at `/share/{token}`;
+scope, revocation and the excluded surfaces are in [docs/share-links.md](docs/share-links.md). A project is created and verified at `/keys`; the states are in [docs/onboarding.md](docs/onboarding.md).
 ## Out of scope (deliberate)
 - No APM rewrite, no external SaaS dependencies.
 - No runtime JavaScript in the UI (server-rendered HTML + inline CSS only).

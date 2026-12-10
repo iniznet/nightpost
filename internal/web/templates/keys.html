@@ -4,9 +4,39 @@
 {{define "content"}}
 <p class="faint">Per-project bearer keys for every ingest route. A project without a key still accepts unsigned (legacy) traffic; rotating or revoking takes effect immediately — update the producer env in the same window. Revoking drops the project back to unsigned (legacy) admission.</p>
 <p class="faint">The <b>Browser origin</b> column is the allowlist for in-page reporters (the profile/error routes). Leave it empty to inherit the install default set by <code class="mono">-cors-origin</code>; a wildcard is refused, because these routes accept unauthenticated browser posts.</p>
+<h2>Register a project</h2>
+<form method="post" action="/keys/create">
+  <input type="hidden" name="org" value="">
+  <input type="text" name="project" required pattern="[a-z0-9][a-z0-9._-]{0,63}" placeholder="checkout-api" aria-label="Project key" size="24">
+  <button type="submit">Create project</button>
+  <span class="faint">Creates the project in the active org, issues its key, and makes it admissible immediately.</span>
+</form>
+{{if .CreateError}}<p class="form-error">{{.CreateError}}</p>{{end}}
 {{if .NewKey}}
-<div class="flash">New key for <b class="mono">{{.NewKeyProject}}</b>: <code class="mono">{{.NewKey}}</code> — copy it now, it is shown once.</div>
+<div class="flash">New key for <b class="mono">{{.NewKeyProject}}</b>: <code class="mono">{{.NewKey}}</code> — copy it now, it is shown once.{{if .SetupProject}} <a href="{{setupURL .SetupProject}}">Open setup &amp; verification</a>.{{end}}</div>
 {{end}}
+
+<h2>Ingest health <span class="faint">(since restart)</span></h2>
+{{if .Diagnostics}}
+<table>
+<thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Last seen</th><th scope="col">Accepted</th><th scope="col">Auth rejected</th><th scope="col">CORS blocked</th><th scope="col">Throttled</th><th scope="col">Rejected payload</th><th scope="col"></th></tr></thead>
+<tbody>
+{{range .Diagnostics}}
+<tr>
+  <td class="mono">{{.Key}}</td>
+  <td>{{.Status}}</td>
+  <td>{{if .LastSeen}}{{rel .LastSeen}} ago{{else}}<span class="dim">never</span>{{end}}</td>
+  <td>{{.Accepted}}</td>
+  <td>{{.AuthRejected}}</td>
+  <td>{{.CORSRejected}}</td>
+  <td>{{.RateLimited}}</td>
+  <td>{{.Rejected}}</td>
+  <td><a href="{{setupURL .Key}}">Setup</a></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No projects yet — create one above.</p>{{end}}
 {{if .Revoked}}
 <div class="flash">Key revoked for <b class="mono">{{.Revoked}}</b> — the project now accepts unsigned (legacy) traffic again.</div>
 {{end}}
