@@ -1,7 +1,6 @@
 package web
 
 import (
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,10 +99,6 @@ func (s *server) handleIssueAssign(w http.ResponseWriter, r *http.Request) {
 		s.failStatus(w, r, http.StatusBadRequest, "that user does not belong to this organisation")
 		return
 	}
-	if err := s.st.SetIssueAssignee(id, userID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	detail := "unassigned"
 	if userID > 0 {
 		for _, a := range mustAssignees(s.st, orgID) {
@@ -113,8 +108,11 @@ func (s *server) handleIssueAssign(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := s.st.RecordIssueAction(actorEmail(r), "issue.assign", id, detail); err != nil {
-		log.Printf("audit issue.assign %d: %v", id, err)
+	// One transaction: a failed audit row must not leave an assignment nobody
+	// can trace (iniznet/nightpost#31).
+	if err := s.st.SetIssueAssigneeWithAudit(id, userID, actorEmail(r), detail); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	http.Redirect(w, r, "/issues/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }

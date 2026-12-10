@@ -9,6 +9,52 @@ import (
 // S7 guards: old telemetry leaves, fresh telemetry stays, and the tables that
 // are not telemetry are never touched.
 
+// R2-1 guard: the audit ledger is accountability, not telemetry. A 14-day
+// telemetry window must not delete triage history, and a multi-year install
+// must still be bounded — in chunks, not one giant DELETE.
+func TestRunRetentionKeepsAuditInsideTheFloorAndPrunesBeyondIt(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "audit-retention.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+
+	now := time.Now()
+	insert := func(ageDays int) {
+		t.Helper()
+		if _, err := st.wdb.Exec(`INSERT INTO admin_actions (actor, action, target, detail, created_at) VALUES ('a', 'issue.resolve', 'issue:1', 'x', ?)`,
+			now.AddDate(0, 0, -ageDays).Unix()); err != nil {
+			t.Fatalf("seed audit row at %dd: %v", ageDays, err)
+		}
+	}
+	insert(10)
+	insert(200)
+	// More than one pruneChunk (500): proves the loop, not just the first pass.
+	for i := 0; i < 600; i++ {
+		insert(400)
+	}
+
+	if _, err := st.RunRetention(14, 100); err != nil {
+		t.Fatalf("retention: %v", err)
+	}
+
+	var total int64
+	if err := st.rdb.QueryRow("SELECT COUNT(*) FROM admin_actions").Scan(&total); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if total != 2 {
+		t.Fatalf("admin_actions = %d, want 2 (10d and 200d rows), so %d rows too many were pruned or kept", total, 2-total)
+	}
+	floor := now.AddDate(0, 0, -365).Unix()
+	var inside int64
+	if err := st.rdb.QueryRow("SELECT COUNT(*) FROM admin_actions WHERE created_at >= ?", floor).Scan(&inside); err != nil {
+		t.Fatalf("count inside floor: %v", err)
+	}
+	if inside != 2 {
+		t.Fatalf("rows inside the 365-day floor = %d, want 2", inside)
+	}
+}
+
 func TestRunRetentionPrunesTelemetryTables(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "retention.db"))
 	if err != nil {

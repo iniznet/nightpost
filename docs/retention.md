@@ -32,7 +32,7 @@ graph LR
 | `query_stats`, `job_stats` | age-pruned | `retention_days` |
 | `digest_runs` | age-pruned, current ISO week always kept | `retention_days` |
 | `issues` | **archived, never deleted** | `retention_days` |
-| `admin_actions` | retained: the audit record | — |
+| `admin_actions` | age-pruned **with a 365-day floor**, in 500-row chunks | `max(retention_days, 365)` |
 | `users`, `orgs`, `projects` | retained: configuration | — |
 | `share_links`, `alert_channels`, `alert_rules`, `org_digest_settings`, `settings` | retained: configuration | — |
 
@@ -44,7 +44,11 @@ graph LR
 - Every prune is bounded: `DELETE ... WHERE id IN (SELECT id ... LIMIT 500)` in a loop, never one
   statement over a whole table.
 - The WAL checkpoint runs after every prune in the same cycle, so freed pages leave with it.
-- Retention never touches the audit ledger or any configuration row.
+- Configuration rows are never touched. The audit ledger is pruned only past its own floor.
+- `admin_actions` has a **365-day floor** (`auditFloorDays`): a 14-day telemetry window prunes
+  occurrences at 14 days and audit rows at 365. The ledger answers "who closed this, and why",
+  which is accountability, not telemetry. A multi-year install still stays bounded, because the
+  floor is a minimum age, not an exemption.
 
 ## Failure modes
 

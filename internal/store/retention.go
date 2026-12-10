@@ -164,6 +164,12 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if keepProfiles <= 0 {
 		keepProfiles = 5000
 	}
+	// Audit history has its own floor: the telemetry window may shrink freely,
+	// the accountability ledger may not (iniznet/nightpost#31).
+	auditDays := days
+	if auditDays < auditFloorDays {
+		auditDays = auditFloorDays
+	}
 	n1, err := s.PruneOccurrencesBefore(time.Now().AddDate(0, 0, -days), 500)
 	if err != nil {
 		return "", err
@@ -209,6 +215,10 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	nAudit, err := s.PruneAdminActionsBefore(time.Now().AddDate(0, 0, -auditDays), pruneChunk)
+	if err != nil {
+		return "", err
+	}
 	// Archiving runs AFTER the prunes, so an issue whose occurrences this cycle
 	// just removed becomes eligible in the same pass.
 	n4, err := s.ArchiveStaleIssues(days)
@@ -218,5 +228,5 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if rows, err := s.wdb.Query(`PRAGMA wal_checkpoint(TRUNCATE)`); err == nil {
 		rows.Close()
 	}
-	return fmt.Sprintf("retention: pruned %d old + %d over-cap occurrences + %d alerts, %d spans, %d sessions, %d envelopes, %d journeys + %d hops, archived %d stale issues, profiles kept <= %d per project", n1, n2, n3, nSpans, nSessions, nEnvelopes, nJourneys, nHops, n4, keepProfiles), nil
+	return fmt.Sprintf("retention: pruned %d old + %d over-cap occurrences + %d alerts, %d spans, %d sessions, %d envelopes, %d journeys + %d hops, %d audit rows older than %d days, archived %d stale issues, profiles kept <= %d per project", n1, n2, n3, nSpans, nSessions, nEnvelopes, nJourneys, nHops, nAudit, auditDays, n4, keepProfiles), nil
 }

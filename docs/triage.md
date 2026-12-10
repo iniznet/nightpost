@@ -34,9 +34,13 @@ graph LR
   a plain-text `detail`.
 - Notes are plain text, NUL-stripped, 1 to 2000 characters. The template escapes them; markup is
   never rendered.
-- **The audit write is best-effort.** A failure is logged and the state change stands: a successful
-  resolve must not be reported as failed because the ledger write hit an error. The state is
-  authoritative; the timeline is the record that the write was attempted.
+- **The audit write is part of the state change, not a follow-up.** Resolve, reopen and assign
+  write the issue row and the `admin_actions` row in ONE SQLite transaction
+  (`SetResolvedWithAudit`, `SetIssueAssigneeWithAudit`). If the ledger insert fails, the request
+  answers `500` and the state change rolls back: there is never a closed issue with no record of
+  who closed it (iniznet/nightpost#31).
+- A standalone note has no state change to pair with, so it is one insert; a failed note is a
+  failed request.
 
 ## Visibility boundary
 
@@ -58,7 +62,7 @@ they wrote. The digest follows the same rule.
 | `400` on note | Empty, or over 2000 characters | Shorten it |
 | `403` on triage | The caller is a `viewer` | Ask an owner or admin |
 | `404` on triage | The issue is outside the caller's org | No existence is confirmed across tenants |
-| Timeline empty after a write | The audit insert failed and was logged | Check the process log; the state change is still real |
+| `500` on resolve/assign | The audit insert failed, so the transaction rolled back | Nothing changed; retry once the database is writable |
 
 ## Operations
 

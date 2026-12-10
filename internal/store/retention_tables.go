@@ -34,6 +34,21 @@ func (s *Store) PruneSpansBefore(cutoff time.Time, chunk int) (int64, error) {
 	return pruneChunks(s, "spans", "start_ms < ?", float64(cutoff.UnixMilli()))
 }
 
+// auditFloorDays is the minimum age an admin_actions row must reach before any
+// retention setting may delete it.
+//
+// The ledger answers "who closed this, and why", which is an accountability
+// record, not telemetry: a 14-day telemetry window must not erase the triage
+// history of a defect somebody is still arguing about (iniznet/nightpost#31).
+const auditFloorDays = 365
+
+// PruneAdminActionsBefore deletes audit rows older than cutoff, in the shared
+// pruneChunk-sized statements. It walks idx_admin_actions(created_at DESC), so
+// the range is already indexed and no new index is needed.
+func (s *Store) PruneAdminActionsBefore(cutoff time.Time, chunk int) (int64, error) {
+	return pruneChunks(s, "admin_actions", "created_at < ?", cutoff.Unix())
+}
+
 // PruneSessionsBefore deletes reader sessions that started before cutoff.
 func (s *Store) PruneSessionsBefore(cutoff time.Time, chunk int) (int64, error) {
 	return pruneChunks(s, "sessions", "started_at < ?", cutoff.Unix())

@@ -8,6 +8,8 @@ One line per document. Read `README.md` for why there is no site generator.
 | [roles.md](roles.md) | you add a route, a page, or a query that must respect tenancy |
 | [alerts.md](alerts.md) | you change a channel, a rule, the dispatcher tick, or the delivery ledger |
 | [retention.md](retention.md) | you ask what the database keeps, or a table is growing |
+| [deploy-ops.md](deploy-ops.md) | you upgrade, reset the schema with `--fresh`, recover admin access, or switch a producer's sender on |
+| [design-notes.md](design-notes.md) | you ask how the shell behaves at 720px, why nothing animates, or why the screenshots lag |
 | [triage.md](triage.md) | you assign an issue, close it, read the activity timeline, or ask who did |
 | [onboarding.md](onboarding.md) | you register a project, or a new producer reports no data |
 | [digest.md](digest.md) | you change the weekly email, its schedule, or the printable report |
