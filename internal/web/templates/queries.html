@@ -9,7 +9,7 @@
 <tbody>
 {{range .Rows}}
 <tr>
-  <td class="mono sql-cell" title="{{.SQL}}">{{trunc .SQL 120}}</td>
+  <td class="mono sql-cell" title="{{.SQL}}">{{trunc .SQL 120}}{{if $.Toolbar.AllProjects}} <span class="chip">{{.Project}}</span>{{end}}</td>
   <td class="mono dim">{{or .Connection "—"}}</td>
   <td class="num"><span class="inline-bar"><span class="fill hot-fill" style="width:{{pct .TotalMs $.MaxTotal}}%"></span></span><span class="mono">{{ms .TotalMs}}</span></td>
   <td class="num">{{.Count}}</td>

@@ -61,7 +61,7 @@
   <td class="mono dim">{{if .ProjectKey}}{{.ProjectKey}}{{else}}all projects{{end}}</td>
   <td class="dim nowrap">{{if .ExpiresAt.IsZero}}never{{else}}{{rel .ExpiresAt}}{{end}}</td>
   <td class="dim nowrap">{{if .LastUsedAt.IsZero}}never{{else}}{{rel .LastUsedAt}}{{end}}</td>
-  <td>{{if .Revoked}}revoked{{else if .Expired}}expired{{else}}active{{end}}</td>
+  <td>{{if .Revoked}}revoked{{else if .Expired}}expired{{else if and .ProjectKey (not (has $.ShareProjects .ProjectKey))}}Orphaned{{else}}active{{end}}</td>
   <td>{{if .Active}}<form class="inline" method="post" action="/orgs/shares/revoke"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="org" value="{{$.Toolbar.Org}}"><button>Revoke</button></form>{{end}}</td>
 </tr>
 {{end}}

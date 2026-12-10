@@ -18,7 +18,7 @@
 <tbody>
 {{range .Rows}}
 <tr>
-  <td><span class="mono">{{.Version}}</span> <span class="chip-note">{{.Project}}</span></td>
+  <td><span class="mono">{{.Version}}</span> {{if $.Toolbar.AllProjects}}<span class="chip">{{.Project}}</span>{{else}}<span class="chip-note">{{.Project}}</span>{{end}}</td>
   <td class="dim">{{rel .FirstSeen}}</td>
   <td class="num">{{.Sessions}}</td>
   <td class="num {{if .Crashed}}st-bad{{end}}">{{.Crashed}}</td>

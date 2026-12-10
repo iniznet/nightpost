@@ -43,7 +43,7 @@
     {{if eq .ID 0}}<a href="{{tl $.Toolbar $.Path "q" "Not found:" "status" $.Filter.Status "sort" "pain"}}">{{.Title}}</a>
     {{else}}<a href="{{tl $.Toolbar (printf "/issues/%d" .ID) "from" $.Self}}">{{.Title}}</a>{{end}}
     {{if .Level}}<span class="badge lvl-{{.Level}}">{{.Level}}</span>{{end}}
-    {{if .ExceptionClass}}<span class="faint mono">{{.ExceptionClass}}</span>{{end}}
+    {{if .ExceptionClass}}<span class="faint mono">{{.ExceptionClass}}</span>{{end}}{{if and $.Toolbar.AllProjects .ProjectKey}} <span class="chip">{{.ProjectKey}}</span>{{end}}
     {{if and $.NewSince (.FirstSeenAt.After $.NewSince.At)}}<span class="badge">new in {{$.NewSince.Version}}</span>{{end}}
   </td>
   <td class="num">{{.Count}}</td>

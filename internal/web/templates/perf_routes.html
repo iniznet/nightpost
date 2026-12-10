@@ -26,7 +26,7 @@
 <tbody>
 {{range .Rows}}
 <tr>
-  <td><span class="chip chip-svc">{{if .Service}}{{.Service}}{{else}}{{.Project}}{{end}}</span></td>
+  <td><span class="chip chip-svc">{{if .Service}}{{.Service}}{{else}}{{.Project}}{{end}}</span>{{if and $.Toolbar.AllProjects .Service}} <span class="chip">{{.Project}}</span>{{end}}</td>
   <td>{{if .RouteID}}<a class="mono" href="{{tl $.Toolbar (printf "/performance/routes/%d" .RouteID)}}">{{.Pattern}}</a>{{else}}<span class="mono">{{.Pattern}}</span>{{end}}</td>
   <td class="num">{{.Requests}}</td>
   <td class="num">{{if .Profiled}}{{ms .P50Ms}}{{else}}<span class="dim">not profiled</span>{{end}}</td>
