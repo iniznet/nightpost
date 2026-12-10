@@ -38,23 +38,30 @@ func projectClause(projects []string) (string, []any) {
 
 // RecordAlert appends one successful send to the cooldown ledger.
 func (s *Store) RecordAlert(channel, rule, targetKey string, sentAt int64) error {
-	_, err := s.wdb.Exec(`INSERT INTO alerts_log (channel, rule, target_key, sent_at) VALUES (?, ?, ?, ?)`,
+	_, err := s.wdb.Exec(`INSERT INTO alerts_log (channel, rule, target_key, sent_at, status)
+		VALUES (?, ?, ?, ?, 'sent')`,
 		channel, rule, targetKey, sentAt)
 	return err
 }
 
-// LastAlertSent returns the newest send for (rule, target), 0 if never.
+// LastAlertSent returns the newest SUCCESSFUL send for (rule, target), 0 if
+// never. The status filter is load-bearing: a failed attempt must not start the
+// cooldown, or a broken channel would silence its own retry. A suppressed row
+// (a muted rule) must not either, so unmuting delivers immediately.
 func (s *Store) LastAlertSent(rule, targetKey string) (int64, error) {
 	var n int64
-	err := s.rdb.QueryRow(`SELECT COALESCE(MAX(sent_at), 0) FROM alerts_log WHERE rule = ? AND target_key = ?`,
+	err := s.rdb.QueryRow(`SELECT COALESCE(MAX(sent_at), 0) FROM alerts_log
+		WHERE rule = ? AND target_key = ? AND status = 'sent'`,
 		rule, targetKey).Scan(&n)
 	return n, err
 }
 
-// ChannelAlertCount counts sends on one channel since the cutoff.
+// ChannelAlertCount counts SUCCESSFUL sends on one channel since the cutoff, so
+// a failure or a mute never burns the hourly cap or the daily ceiling.
 func (s *Store) ChannelAlertCount(channel string, since int64) (int64, error) {
 	var n int64
-	err := s.rdb.QueryRow(`SELECT COUNT(*) FROM alerts_log WHERE channel = ? AND sent_at >= ?`, channel, since).Scan(&n)
+	err := s.rdb.QueryRow(`SELECT COUNT(*) FROM alerts_log
+		WHERE channel = ? AND sent_at >= ? AND status = 'sent'`, channel, since).Scan(&n)
 	return n, err
 }
 

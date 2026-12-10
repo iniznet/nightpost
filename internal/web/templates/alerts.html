@@ -1,0 +1,165 @@
+{{define "title"}}Alerts — nightpost{{end}}
+{{define "subtabs"}}{{template "tabsConfigure" .}}{{end}}
+{{define "heading"}}Alerts{{end}}
+{{define "content"}}
+<p class="faint">Channels deliver, rules decide. Both belong to <b>{{.Org.Name}}</b> only: a rule can name this org's projects and channels and nothing else. Secrets are write-only — this page never prints one back.</p>
+{{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+{{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}
+
+<h2>Channels</h2>
+{{if .ChannelRows}}
+<table>
+<thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Caps</th><th scope="col">Configured</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+<tbody>
+{{range .ChannelRows}}
+<tr>
+  <td>{{.Name}}</td>
+  <td class="mono dim">{{.TypeLabel}}</td>
+  <td class="num dim">{{.Caps}}</td>
+  <td class="mono dim">{{.Masked}}</td>
+  <td class="dim">{{.Enabled}}</td>
+  <td>
+    <form class="inline" method="post" action="/alerts/channels/test"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit">Send test</button></form>
+    <a class="tab" href="{{tl $.Toolbar "/alerts" "edit" (printf "channel:%d" .ID)}}">Edit</a>
+    <form class="inline" method="post" action="/alerts/channels/delete"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit">Delete</button></form>
+  </td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No channels yet. Add one below — a webhook URL is the shortest path.</p>{{end}}
+
+<h3>{{if .ChForm.Editing}}Edit channel #{{.ChForm.ID}}{{else}}New channel{{end}}</h3>
+<form class="filterbar" method="post" action="/alerts/channels/save">
+  <input type="hidden" name="org" value="{{.Org.Slug}}">
+  <input type="hidden" name="id" value="{{.ChForm.ID}}">
+  <label class="label" for="ch-name">name</label>
+  <input id="ch-name" name="name" value="{{.ChForm.Name}}" required>
+  <label class="label" for="ch-type">type</label>
+  <select id="ch-type" name="type">{{range .ChannelTypes}}<option value="{{.}}"{{if eq $.ChForm.Type .}} selected{{end}}>{{.}}</option>{{end}}</select>
+  <label class="label" for="ch-webhook">webhook</label>
+  <input id="ch-webhook" name="webhook" size="34" value="">
+  {{if .ChForm.HasWebhook}}<span class="faint">configured — leave blank to keep</span>{{end}}
+  <label class="label" for="ch-bot">bot token</label>
+  <input id="ch-bot" name="bot_token" size="22" value="" autocomplete="off">
+  {{if .ChForm.HasToken}}<span class="faint">configured — leave blank to keep</span>{{end}}
+  <label class="label" for="ch-chat">chat id</label>
+  <input id="ch-chat" name="chat_id" value="{{.ChForm.ChatID}}" size="14">
+  <label class="label" for="ch-api">api base</label>
+  <input id="ch-api" name="api_base" value="{{.ChForm.APIBase}}" size="18">
+  <button type="submit">Save channel</button>
+</form>
+<form class="filterbar" method="post" action="/alerts/channels/save">
+  <input type="hidden" name="org" value="{{.Org.Slug}}">
+  <input type="hidden" name="id" value="{{.ChForm.ID}}">
+  <input type="hidden" name="name" value="{{.ChForm.Name}}">
+  <input type="hidden" name="type" value="{{.ChForm.Type}}">
+  <input type="hidden" name="webhook" value="">
+  <input type="hidden" name="bot_token" value="">
+  <input type="hidden" name="chat_id" value="{{.ChForm.ChatID}}">
+  <input type="hidden" name="api_base" value="{{.ChForm.APIBase}}">
+  <label class="label" for="ch-host">smtp host</label>
+  <input id="ch-host" name="smtp_host" value="{{.ChForm.SMTPHost}}" size="18">
+  <label class="label" for="ch-user">smtp user</label>
+  <input id="ch-user" name="smtp_user" value="{{.ChForm.SMTPUser}}" size="16">
+  <label class="label" for="ch-pass">smtp pass</label>
+  <input id="ch-pass" name="smtp_pass" type="password" value="" size="14" autocomplete="new-password">
+  {{if .ChForm.HasPass}}<span class="faint">configured — leave blank to keep</span>{{end}}
+  <label class="label" for="ch-from">from</label>
+  <input id="ch-from" name="from" value="{{.ChForm.From}}" size="20">
+  <label class="label" for="ch-to">to</label>
+  <input id="ch-to" name="to" value="{{.ChForm.To}}" size="24">
+  <label class="label" for="ch-tls">starttls</label>
+  <input id="ch-tls" type="checkbox" name="starttls" value="1"{{if .ChForm.StartTLS}} checked{{end}}>
+  <label class="label" for="ch-hour">hourly cap</label>
+  <input id="ch-hour" name="hourly_cap" value="{{.ChForm.HourlyCap}}" size="4">
+  <label class="label" for="ch-day">daily cap</label>
+  <input id="ch-day" name="daily_ceiling" value="{{.ChForm.DailyCeiling}}" size="4">
+  <label class="label" for="ch-on">enabled</label>
+  <input id="ch-on" type="checkbox" name="enabled" value="1"{{if .ChForm.Enabled}} checked{{end}}>
+  <button type="submit">Save email / caps</button>
+</form>
+
+<h2>Rules</h2>
+{{if .RuleRows}}
+<table>
+<thead><tr><th scope="col">Name</th><th scope="col">Trigger</th><th scope="col">Projects</th><th scope="col">Channels</th><th scope="col">Cooldown</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+<tbody>
+{{range .RuleRows}}
+<tr>
+  <td>{{.Name}}</td>
+  <td class="mono dim">{{.Type}}</td>
+  <td class="mono dim">{{range $i, $p := .Projects}}{{if $i}}, {{end}}{{$p}}{{end}}</td>
+  <td class="dim">{{range $i, $c := .ChannelNames}}{{if $i}}, {{end}}{{$c}}{{end}}</td>
+  <td class="num dim">{{.CooldownMinutes}}m</td>
+  <td class="dim">{{.MutedLabel}}</td>
+  <td>
+    <form class="inline" method="post" action="/alerts/rules/mute"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="seconds" value="3600"><button type="submit">Mute 1h</button></form>
+    <form class="inline" method="post" action="/alerts/rules/mute"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="seconds" value="86400"><button type="submit">24h</button></form>
+    <form class="inline" method="post" action="/alerts/rules/mute"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="seconds" value="604800"><button type="submit">7d</button></form>
+    <form class="inline" method="post" action="/alerts/rules/mute"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="seconds" value="0"><button type="submit">Unmute</button></form>
+    <a class="tab" href="{{tl $.Toolbar "/alerts" "edit" (printf "rule:%d" .ID)}}">Edit</a>
+    <form class="inline" method="post" action="/alerts/rules/delete"><input type="hidden" name="org" value="{{$.Org.Slug}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit">Delete</button></form>
+  </td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No rules yet. Pick a trigger below and choose where it should land.</p>{{end}}
+
+<h3>{{if .RuleForm.Editing}}Edit rule #{{.RuleForm.ID}}{{else}}New rule{{end}}</h3>
+<form class="filterbar" method="post" action="/alerts/rules/save">
+  <input type="hidden" name="org" value="{{.Org.Slug}}">
+  <input type="hidden" name="id" value="{{.RuleForm.ID}}">
+  <label class="label" for="ru-name">name</label>
+  <input id="ru-name" name="name" value="{{.RuleForm.Name}}" required>
+  <label class="label" for="ru-type">trigger</label>
+  <select id="ru-type" name="type">{{range .RuleTypes}}<option value="{{.}}"{{if eq $.RuleForm.Type .}} selected{{end}}>{{.}}</option>{{end}}</select>
+  <label class="label" for="ru-projects">projects</label>
+  <select id="ru-projects" name="projects" multiple size="4">{{$sel := .RuleForm.Projects}}{{range .Projects}}<option value="{{.}}"{{if has $sel .}} selected{{end}}>{{.}}</option>{{end}}</select>
+  <label class="label" for="ru-channels">channels</label>
+  <select id="ru-channels" name="channels" multiple size="4">{{$sel := .RuleForm.ChannelIDs}}{{range .ChannelOptions}}<option value="{{.ID}}"{{if has $sel (printf "%d" .ID)}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  <label class="label" for="ru-cool">cooldown (min)</label>
+  <input id="ru-cool" name="cooldown_minutes" value="{{.RuleForm.CooldownMinutes}}" size="4">
+  <label class="label" for="ru-window">window (min)</label>
+  <input id="ru-window" name="window_minutes" value="{{.RuleForm.WindowMinutes}}" size="4">
+  <label class="label" for="ru-threshold">threshold (count)</label>
+  <input id="ru-threshold" name="threshold" value="{{.RuleForm.Threshold}}" size="5">
+  <label class="label" for="ru-ms">threshold (ms)</label>
+  <input id="ru-ms" name="threshold_ms" value="{{.RuleForm.ThresholdMs}}" size="5">
+  <label class="label" for="ru-cmd">heartbeat command</label>
+  <input id="ru-cmd" name="command" value="{{.RuleForm.Command}}" size="18">
+  <label class="label" for="ru-cadence">cadence (s)</label>
+  <input id="ru-cadence" name="cadence_seconds" value="{{.RuleForm.CadenceSeconds}}" size="5">
+  <label class="label" for="ru-grace">grace ×</label>
+  <input id="ru-grace" name="grace_multiplier" value="{{.RuleForm.GraceMultiplier}}" size="4">
+  <label class="label" for="ru-points">release points</label>
+  <input id="ru-points" name="points" value="{{.RuleForm.Points}}" size="3">
+  <label class="label" for="ru-drop">drop (pp)</label>
+  <input id="ru-drop" name="drop_points" value="{{.RuleForm.DropPoints}}" size="4">
+  <label class="label" for="ru-on">enabled</label>
+  <input id="ru-on" type="checkbox" name="enabled" value="1"{{if .RuleForm.Enabled}} checked{{end}}>
+  <button type="submit">Save rule</button>
+</form>
+<p class="faint">Each trigger reads only the fields it needs: <b>count-window</b> threshold, <b>p95-latency</b> and <b>query_slow</b> threshold&nbsp;ms plus window, <b>heartbeat</b> command, cadence and grace, <b>release_regression</b> points and drop. The rest are ignored.</p>
+
+<h2>Delivery history</h2>
+<p class="faint">Only <b>sent</b> rows start a cooldown or count against a channel cap. A <b>failed</b> row is retried on the next tick, and a <b>suppressed</b> row means the rule was muted.</p>
+{{if .Deliveries}}
+<table>
+<thead><tr><th scope="col">When</th><th scope="col">Rule</th><th scope="col">Channel</th><th scope="col">Target</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead>
+<tbody>
+{{range .Deliveries}}
+<tr>
+  <td class="dim nowrap">{{rel .When}}</td>
+  <td>{{.Rule}}</td>
+  <td class="dim">{{.Channel}}</td>
+  <td class="mono dim">{{.Target}}</td>
+  <td>{{.Status}}</td>
+  <td class="dim">{{.Detail}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">Nothing delivered yet.</p>{{end}}
+{{end}}

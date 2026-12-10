@@ -48,6 +48,7 @@ const (
 	PageTraces      Page = "traces"
 	PageTrace       Page = "trace"
 	PageKeys        Page = "keys"
+	PageAlerts      Page = "alerts"
 	PageQueries     Page = "queries"
 	PageJobs        Page = "jobs"
 	PageOrgs        Page = "orgs"
@@ -78,6 +79,8 @@ func (p Page) nav() string {
 		return "settings"
 	case PageKeys:
 		return "keys"
+	case PageAlerts:
+		return "alerts"
 	}
 	return ""
 }
@@ -97,7 +100,7 @@ func (p Page) section() string {
 		return "jobs"
 	case PageReleases:
 		return "releases"
-	case PageKeys, PageOrgs, PageSettings:
+	case PageKeys, PageOrgs, PageSettings, PageAlerts:
 		return "configure"
 	}
 	return ""
@@ -323,6 +326,7 @@ type server struct {
 	trace       *template.Template
 	queries     *template.Template
 	keys        *template.Template
+	alerts      *template.Template
 	orgs        *template.Template
 	settings    *template.Template
 
@@ -394,6 +398,14 @@ var funcMap = template.FuncMap{
 	"tl":    toolbarLink,
 	"delta": func(v float64) string { return fmt.Sprintf("%+.1f%%", v) },
 	"pct":   func(v, max float64) string { return strconv.FormatFloat(pctOf(v, max), 'f', 1, 64) },
+	"has": func(list []string, v string) bool {
+		for _, item := range list {
+			if item == v {
+				return true
+			}
+		}
+		return false
+	},
 	"pathEsc": url.PathEscape,
 	"trunc": func(s string, n int) string {
 		r := []rune(s)
@@ -782,6 +794,7 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 		keys:        mustLayout("keys.html"),
 		orgs:        mustLayout("orgs.html"),
 		settings:    mustLayout("settings.html"),
+		alerts:      mustLayout("alerts.html"),
 	}
 	for _, o := range opts {
 		o(s)
@@ -855,6 +868,14 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("POST /orgs/user/delete", s.handleUserDelete)
 	page.HandleFunc("GET /settings", s.handleSettings)
 	page.HandleFunc("POST /settings/save", s.handleSettingsSave)
+	// Configure ▸ Alerts: channels and rules live in SQLite, per org.
+	page.HandleFunc("GET /alerts", s.handleAlerts)
+	page.HandleFunc("POST /alerts/channels/save", s.handleAlertChannelSave)
+	page.HandleFunc("POST /alerts/channels/delete", s.handleAlertChannelDelete)
+	page.HandleFunc("POST /alerts/channels/test", s.handleAlertChannelTest)
+	page.HandleFunc("POST /alerts/rules/save", s.handleAlertRuleSave)
+	page.HandleFunc("POST /alerts/rules/delete", s.handleAlertRuleDelete)
+	page.HandleFunc("POST /alerts/rules/mute", s.handleAlertRuleMute)
 	page.HandleFunc("GET /keys", s.handleKeys)
 	page.HandleFunc("POST /keys/rotate", s.handleKeyRotate)
 	page.HandleFunc("POST /keys/revoke", s.handleKeyRevoke)

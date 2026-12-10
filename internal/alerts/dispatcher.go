@@ -39,10 +39,22 @@ type Dispatcher struct {
 	mtime     time.Time
 	startedAt time.Time
 	Senders   map[string]Sender
+
+	// fromDB rebuilds cfg and Senders from SQLite at the top of every tick, so a
+	// change made in the UI lands on the next tick with no reload path to forget.
+	// The file constructor leaves it false, which keeps the unit tests hermetic.
+	fromDB  bool
+	baseURL string
+	tick    time.Duration
+
+	// lastFailed rate-limits the failure rows: a permanently broken channel is
+	// retried every tick but writes one history row per minute, not one per tick.
+	lastFailed map[string]time.Time
 }
 
 func NewDispatcher(st *store.Store, cfg *Config, cfgPath string) *Dispatcher {
-	d := &Dispatcher{st: st, cfg: cfg, cfgPath: cfgPath, Senders: sendersFor(cfg), startedAt: time.Now()}
+	d := &Dispatcher{st: st, cfg: cfg, cfgPath: cfgPath, Senders: sendersFor(cfg), startedAt: time.Now(),
+		lastFailed: map[string]time.Time{}}
 	if cfgPath != "" {
 		if fi, err := os.Stat(cfgPath); err == nil {
 			d.mtime = fi.ModTime()
@@ -51,9 +63,22 @@ func NewDispatcher(st *store.Store, cfg *Config, cfgPath string) *Dispatcher {
 	return d
 }
 
-// Run ticks until ctx is cancelled; -alerts-config unset never starts it.
+// NewDBDispatcher is the shipped path: alerts configured in the UI, read from
+// SQLite every tick. It runs whether or not -alerts-config was passed.
+func NewDBDispatcher(st *store.Store, baseURL string, tick time.Duration) *Dispatcher {
+	if tick <= 0 {
+		tick = 60 * time.Second
+	}
+	return &Dispatcher{st: st, cfg: &Config{BaseURL: baseURL}, Senders: map[string]Sender{},
+		startedAt: time.Now(), fromDB: true, baseURL: baseURL, tick: tick, lastFailed: map[string]time.Time{}}
+}
+
+// Run ticks until ctx is cancelled.
 func (d *Dispatcher) Run(ctx context.Context) {
-	tick := time.Duration(d.cfg.TickSecs) * time.Second
+	tick := d.tick
+	if tick <= 0 {
+		tick = time.Duration(d.cfg.TickSecs) * time.Second
+	}
 	if tick <= 0 {
 		tick = 60 * time.Second
 	}
@@ -95,17 +120,8 @@ func (d *Dispatcher) reloadIfChanged() {
 func sendersFor(cfg *Config) map[string]Sender {
 	senders := make(map[string]Sender, len(cfg.Channels))
 	for _, ch := range cfg.Channels {
-		switch ch.Type {
-		case "discord":
-			senders[ch.ID] = &Discord{Webhook: ch.Webhook}
-		case "email":
-			senders[ch.ID] = &Email{Cfg: ch}
-		case "slack":
-			senders[ch.ID] = &Slack{Webhook: ch.Webhook}
-		case "telegram":
-			senders[ch.ID] = &Telegram{Token: ch.BotToken, ChatID: ch.ChatID, APIBase: ch.APIBase}
-		case "webhook":
-			senders[ch.ID] = &Webhook{URL: ch.Webhook}
+		if s, ok := senderFor(ch); ok {
+			senders[ch.ID] = s
 		}
 	}
 	return senders
@@ -114,6 +130,12 @@ func sendersFor(cfg *Config) map[string]Sender {
 // Tick evaluates every rule once and dispatches fresh events. Exported
 // shape (now param + return) keeps the cooldown logic test-pinned.
 func (d *Dispatcher) Tick(now time.Time) []Event {
+	if d.fromDB {
+		if err := d.loadFromDB(); err != nil {
+			log.Printf("alerts: load config: %v", err)
+			return nil
+		}
+	}
 	var sent []Event
 	for _, r := range d.cfg.Rules {
 		for _, ev := range d.evaluate(r, now) {
@@ -122,6 +144,13 @@ func (d *Dispatcher) Tick(now time.Time) []Event {
 			// channel's own send record the window and then silence every channel
 			// after it — a second channel received nothing, ever.
 			if !d.cooledDown(r, ev, now) {
+				continue
+			}
+			// A muted rule sends nothing and records one suppressed row per window.
+			// The gate is the ANY-STATUS ledger, because a suppressed row never
+			// starts the sent-cooldown above, which would write one row per tick.
+			if r.MutedUntil > now.Unix() {
+				d.recordSuppressed(r, ev, now)
 				continue
 			}
 			msg := ev.Title + "\n" + ev.Body
@@ -137,10 +166,14 @@ func (d *Dispatcher) Tick(now time.Time) []Event {
 					continue
 				}
 				if err := sender.Send(ev.Title, msg); err != nil {
-					log.Printf("alerts: send to %q failed (retried once the window lapses): %v", chID, err)
+					d.recordFailure(r, ev, chID, now, err)
 					continue
 				}
-				if err := d.st.RecordAlert(chID, ev.Rule, ev.TargetKey, now.Unix()); err != nil {
+				if err := d.st.RecordAlertDelivery(store.AlertDelivery{
+					OrgID: r.orgID(), Channel: chID, ChannelName: d.channelName(chID),
+					Rule: ev.Rule, RuleName: r.Name, TargetKey: ev.TargetKey,
+					Status: store.AlertStatusSent, SentAt: now,
+				}); err != nil {
 					log.Printf("alerts: record: %v", err)
 				}
 				sent = append(sent, ev)
@@ -148,6 +181,85 @@ func (d *Dispatcher) Tick(now time.Time) []Event {
 		}
 	}
 	return sent
+}
+
+// loadFromDB rebuilds the whole alert configuration from SQLite. A row that
+// fails to decode is skipped and logged: one corrupt channel must not stop every
+// other alert in the instance.
+func (d *Dispatcher) loadFromDB() error {
+	channels, rules, err := d.st.AllEnabledAlertConfigs()
+	if err != nil {
+		return err
+	}
+	cfg := &Config{BaseURL: d.baseURL}
+	for _, sc := range channels {
+		ch, cerr := ChannelFromStore(sc)
+		if cerr != nil {
+			log.Printf("alerts: skip channel %d: %v", sc.ID, cerr)
+			continue
+		}
+		cfg.Channels = append(cfg.Channels, ch)
+	}
+	for _, sr := range rules {
+		r, rerr := RuleFromStore(sr)
+		if rerr != nil {
+			log.Printf("alerts: skip rule %d: %v", sr.ID, rerr)
+			continue
+		}
+		cfg.Rules = append(cfg.Rules, r)
+	}
+	d.cfg = cfg
+	d.Senders = sendersFor(cfg)
+	return nil
+}
+
+// recordSuppressed writes one muted row per (rule, target) window.
+func (d *Dispatcher) recordSuppressed(r Rule, ev Event, now time.Time) {
+	last, err := d.st.LastAlertRecorded(ev.Rule, ev.TargetKey)
+	if err != nil {
+		log.Printf("alerts: suppress lookup: %v", err)
+		return
+	}
+	if now.Unix()-last < int64(r.cooldownMinutes())*60 {
+		return
+	}
+	if err := d.st.RecordAlertDelivery(store.AlertDelivery{
+		OrgID: r.orgID(), Rule: ev.Rule, RuleName: r.Name, TargetKey: ev.TargetKey,
+		Status: store.AlertStatusSuppressed, Detail: "muted", SentAt: now,
+	}); err != nil {
+		log.Printf("alerts: record suppressed: %v", err)
+	}
+}
+
+// recordFailure stores a failed attempt with a sanitized error and starts NO
+// cooldown and NO cap, so the next tick retries. The row is rate-limited to one
+// per minute per (rule, target, channel).
+func (d *Dispatcher) recordFailure(r Rule, ev Event, chID string, now time.Time, sendErr error) {
+	detail := SanitizeError(sendErr)
+	log.Printf("alerts: send to %q failed (retried next tick): %s", chID, detail)
+	key := ev.Rule + "|" + ev.TargetKey + "|" + chID
+	if at, ok := d.lastFailed[key]; ok && now.Sub(at) < time.Minute {
+		return
+	}
+	if len(d.lastFailed) > 1024 {
+		d.lastFailed = map[string]time.Time{}
+	}
+	d.lastFailed[key] = now
+	if err := d.st.RecordAlertDelivery(store.AlertDelivery{
+		OrgID: r.orgID(), Channel: chID, ChannelName: d.channelName(chID),
+		Rule: ev.Rule, RuleName: r.Name, TargetKey: ev.TargetKey,
+		Status: store.AlertStatusFailed, Detail: detail, SentAt: now,
+	}); err != nil {
+		log.Printf("alerts: record failure: %v", err)
+	}
+}
+
+// channelName is the display label stored beside the channel key.
+func (d *Dispatcher) channelName(chID string) string {
+	if ch := d.cfg.Channel(chID); ch != nil {
+		return ch.Name
+	}
+	return ""
 }
 
 // cooledDown is the per-(rule, target) window from the alerts_log ledger.

@@ -20,6 +20,13 @@ const (
 	SettingProfilesPerProject = "profiles_per_project"
 	SettingIngestRate         = "ingest_rate"
 	SettingIngestBurst        = "ingest_burst"
+
+	// Alert keys are NOT operator knobs. They are written by the one-time
+	// -alerts-config seed and read by the dispatcher at boot, so they stay out of
+	// settingBounds and out of SettingKeys: nothing in /settings can set them.
+	SettingAlertsBaseURL     = "alerts_base_url"
+	SettingAlertsTickSeconds = "alerts_tick_seconds"
+	SettingAlertsSeeded      = "alerts_config_seeded"
 )
 
 // settingBound is the accepted numeric range for one key. A bound of 0 for
@@ -121,6 +128,20 @@ func (s *Store) SettingFloat(key string, fallback float64) float64 {
 		return fallback
 	}
 	return f
+}
+
+// SetSettingRaw stores a boot-owned key with no bounds check. It exists for the
+// keys the binary writes and an operator must not: the alert seed sentinel, the
+// base URL and the tick period. ValidateSetting would reject them by design.
+func (s *Store) SetSettingRaw(key, value string) error {
+	_, err := s.wdb.Exec(`INSERT INTO settings (key, value, updated_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		key, value, time.Now().Unix())
+	if err != nil {
+		return fmt.Errorf("set setting %s: %w", key, err)
+	}
+	return nil
 }
 
 // AllSettings returns every stored key/value once.

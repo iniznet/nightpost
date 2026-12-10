@@ -116,16 +116,35 @@ func main() {
 	if serr != nil {
 		log.Fatalf("session secret: %v", serr)
 	}
+	// -alerts-config is a ONE-TIME seed, not the live configuration. It is read
+	// only while the DB holds no alert rows and the seed sentinel is unset; after
+	// that the database wins, so editing the file changes nothing.
 	if *alertsConfig != "" {
 		acfg, aerr := alerts.LoadConfig(*alertsConfig)
 		if aerr != nil {
 			log.Fatalf("alerts config: %v", aerr)
 		}
-		disp := alerts.NewDispatcher(st, acfg, *alertsConfig)
+		seeded, serr := alerts.SeedFromConfig(st, acfg)
+		if serr != nil {
+			log.Fatalf("alerts seed: %v", serr)
+		}
+		if seeded {
+			log.Printf("alerts: seeded %d channel(s) and %d rule(s) from %s into org %d — the database is authoritative from now on",
+				len(acfg.Channels), len(acfg.Rules), *alertsConfig, store.DefaultOrgID)
+		} else {
+			log.Printf("alerts: %s ignored; the database already holds the alert configuration", *alertsConfig)
+		}
+	}
+	// The dispatcher always runs: with no channels configured it has nothing to
+	// send, and the first channel added in the UI works without a restart.
+	{
+		tick := time.Duration(st.SettingInt(store.SettingAlertsTickSeconds, 60)) * time.Second
+		baseURL, _ := st.Setting(store.SettingAlertsBaseURL)
+		disp := alerts.NewDBDispatcher(st, baseURL, tick)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		go disp.Run(ctx)
-		log.Printf("alerts: dispatcher armed (%d channels, %d rules)", len(acfg.Channels), len(acfg.Rules))
+		log.Printf("alerts: dispatcher armed (db-backed, tick %s)", tick)
 	}
 	auth := web.NewAuth(st, secret)
 	auth.SetCookieSecure(*cookieSecure)

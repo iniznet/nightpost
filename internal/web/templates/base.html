@@ -287,6 +287,7 @@ summary::marker{color:var(--faint)}
 {{define "tabsConfigure"}}
 <nav class="tabs" aria-label="Configure tabs">
   <a href="{{tl .Toolbar "/keys"}}" class="tab"{{if eq .Page "keys"}} aria-current="page"{{end}}>Keys</a>
+  <a href="{{tl .Toolbar "/alerts"}}" class="tab"{{if eq .Page "alerts"}} aria-current="page"{{end}}>Alerts</a>
   <a href="{{tl .Toolbar "/orgs"}}" class="tab"{{if eq .Page "orgs"}} aria-current="page"{{end}}>Organisations</a>
   {{if .IsSuperadmin}}<a href="{{tl .Toolbar "/settings"}}" class="tab"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>{{end}}
 </nav>
