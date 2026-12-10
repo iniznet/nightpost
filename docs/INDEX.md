@@ -21,6 +21,7 @@ One line per document. Read `README.md` for why there is no site generator.
 | [producers/go.md](producers/go.md) | the producer is Go, or you port the wire contract |
 | [producers/webhook.md](producers/webhook.md) | the producer is anything else |
 | [write-your-own-sdk.md](write-your-own-sdk.md) | you want a client nobody has written yet |
+| [multi-project.md](multi-project.md) | you change project scope, a store query that filters by project, or ask why an org sees nothing |
 | [share-links.md](share-links.md) | you mint, scope, expire or revoke a read-only client share link |
 | [README.md](README.md) | you want the docs convention and the screenshot gallery |
 | [../DEPLOY.md](../DEPLOY.md) | you install, expose, upgrade or recover an instance |
