@@ -1,6 +1,11 @@
 {{define "title"}}Weekly digest — nightpost{{end}}
 {{define "heading"}}Weekly health digest{{end}}
 {{define "content"}}
+{{if .Resolved}}<h2>Resolved this week</h2>
+<table>
+<thead><tr><th scope="col">Issue</th><th scope="col">Project</th><th scope="col">Resolution</th></tr></thead>
+<tbody>{{range .Resolved}}<tr><td>{{.Title}}</td><td class="mono">{{.Project}}</td><td>{{.Note}}</td></tr>{{end}}</tbody>
+</table>{{end}}
 <p class="faint digest-range">{{.Org.Name}} · {{date .Digest.From}} – {{date .Digest.To}} (UTC) · printable: choose Print in your browser, or File ▸ Print and pick “Save as PDF”.</p>
 {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
 {{if .Error}}<p class="form-error">{{.Error}}</p>{{end}}

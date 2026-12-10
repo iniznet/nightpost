@@ -52,6 +52,17 @@ func RenderDigest(d store.WeeklyDigest, baseURL string) (subject, plain, htmlBod
 		}
 		p.WriteString("\n")
 	}
+	if len(d.Resolved) > 0 {
+		p.WriteString("Resolved this week\n")
+		for _, r := range d.Resolved {
+			if r.Note != "" {
+				fmt.Fprintf(&p, "  - [%s] %s — %s\n", r.Project, clampText(r.Title, 70), clampText(r.Note, 140))
+			} else {
+				fmt.Fprintf(&p, "  - [%s] %s\n", r.Project, clampText(r.Title, 70))
+			}
+		}
+		p.WriteString("\n")
+	}
 	if len(d.Journeys) > 0 {
 		p.WriteString("Slowest journeys\n")
 		for _, j := range d.Journeys {
@@ -140,6 +151,18 @@ func htmlShell(d store.WeeklyDigest, baseURL string, quiet bool) string {
 				fmt.Fprintf(&b, ` <span style="color:#6b6b66">· %s · %d</span></td></tr>`, html.EscapeString(is.Project), is.Count)
 			}
 			b.WriteString(`</table>`)
+		}
+
+		if len(d.Resolved) > 0 {
+			b.WriteString(`<h2 style="margin:0 0 8px;font-size:15px">Resolved this week</h2><ul style="margin:0 0 20px;padding-left:18px;font-size:13px">`)
+			for _, r := range d.Resolved {
+				if r.Note != "" {
+					fmt.Fprintf(&b, `<li>%s <span style="color:#6b6b66">· %s · %s</span></li>`, html.EscapeString(clampText(r.Title, 70)), html.EscapeString(r.Project), html.EscapeString(clampText(r.Note, 140)))
+				} else {
+					fmt.Fprintf(&b, `<li>%s <span style="color:#6b6b66">· %s</span></li>`, html.EscapeString(clampText(r.Title, 70)), html.EscapeString(r.Project))
+				}
+			}
+			b.WriteString(`</ul>`)
 		}
 
 		if len(d.Journeys) > 0 {
