@@ -1,6 +1,11 @@
 package web
 
-import "github.com/iniznet/nightpost/internal/store"
+import (
+	"log"
+	"sort"
+
+	"github.com/iniznet/nightpost/internal/store"
+)
 
 // The three keyset screens read one project or a whole set through the same
 // helpers. A single key takes today's exact store call, so a single-project org
@@ -65,4 +70,70 @@ func spanlessProfiles(st *store.Store, f perfFilter) (int64, error) {
 		total += n
 	}
 	return total, nil
+}
+
+// Set-aware wrappers for the performance list pages. A single key calls today's
+// exact store function, so a single-project org keeps its SQL and its latency.
+func journeysFor(st *store.Store, f perfFilter, entryKind string, limit int) ([]store.Journey, error) {
+	if f.AllProjects {
+		return st.JourneysForProjects(f.Projects, entryKind, limit)
+	}
+	return st.Journeys(f.Project, entryKind, limit)
+}
+
+func routeIndex(st *store.Store, f perfFilter, hours, limit int) ([]store.RouteIndexRow, error) {
+	if f.AllProjects {
+		return st.RouteIndexForProjects(f.Projects, hours, limit)
+	}
+	return st.RouteIndex(f.Project, hours, limit)
+}
+
+func requestStats(st *store.Store, f perfFilter, hours int) (count int64, p50, p95 float64, routes []store.RouteStat, err error) {
+	if f.AllProjects {
+		return st.RequestStatsForProjects(f.Projects, hours)
+	}
+	return st.RequestStats(f.Project, hours)
+}
+
+func requestP95Delta(st *store.Store, f perfFilter, hours int) (store.LatencyDelta, error) {
+	if f.AllProjects {
+		return st.RequestP95DeltaForProjects(f.Projects, hours)
+	}
+	return st.RequestP95Delta(f.Project, hours)
+}
+
+// serviceNames lists the services the filter bar offers. A set page fans out one
+// project at a time instead of calling Services(""), because an empty project
+// there means every tenant (#33). An unrestricted caller with no named project
+// keeps the old meaning: every service in the install.
+func (s *server) serviceNames(f perfFilter) []string {
+	seen := map[string]bool{}
+	add := func(list []store.Service) {
+		for _, svc := range list {
+			seen[svc.Name] = true
+		}
+	}
+	if projects := f.projectFilter(); projects != nil {
+		for _, p := range projects {
+			list, err := s.st.Services(p)
+			if err != nil {
+				log.Printf("services %q: %v", p, err)
+				continue
+			}
+			add(list)
+		}
+	} else {
+		list, err := s.st.Services("")
+		if err != nil {
+			log.Printf("services: %v", err)
+			return nil
+		}
+		add(list)
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

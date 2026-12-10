@@ -41,6 +41,13 @@ graph TD
 - **Unrestricted callers keep today's meaning.** For a superadmin an empty
   project still means instance-wide, because that is a deliberate view, not a
   leaked default.
+- **A merged percentile is recomputed, never merged.** `RequestStatsForProjects`
+  and `RequestP95DeltaForProjects` read every sample in the set and take the
+  percentile once, through the store's one index rule (`percentileOf`,
+  `percentile95`). Averaging, or taking the worst of, two per-project p95s
+  reports a request no client made.
+- **A set read never calls a legacy unfiltered reader.** `Services("")` means
+  every tenant, so a set page fans out one project at a time.
 
 ## Current state (part of #33)
 
@@ -55,7 +62,7 @@ set in its own change with its own guard:
 | 2a-4 **done** | `/queries`, `/jobs`, `/releases` | three set leaderboards; `projectFilter()` returns the bound set, never `nil` |
 | 2a-3 **done** | `/` Now and the `/share/{token}` landing | summary strip filtered to the set, `QueryLeaderboardForProjects`, `JobLeaderboardForProjects`, `ReleasesWithHealthForProjects` |
 | 2a-2 **done** | `/errors`, `/issues`, `/logs` | `IssueQuery.Projects` (one keyset over `project_key IN (?,…)`), `LevelsForProjects`, `LogLevelsForProjects`, `IssueSparklinesForProjects`, `LatestReleaseForProjects` |
-| 2a-5 | `/performance`, `/performance/routes` | `RouteIndex`, journeys, percentiles |
+| 2a-5 **done** | `/performance`, `/performance/routes` | `JourneysForProjects` (one read), `RouteIndexForProjects` (fan-out), `RequestStatsForProjects` and `RequestP95DeltaForProjects` (merged samples); the routes page gains an org-wide latency strip that a single-project org does not render |
 | 2b | row badges, `/orgs` orphaned share status | none |
 
 ## Failure modes
@@ -67,14 +74,19 @@ set in its own change with its own guard:
 | A project card names a project the caller does not own | the strip was not filtered by set membership | filter `DashboardSummaries` against `t.Projects` |
 | `/errors` repeats a row on page 2 | the cursor was built per project instead of over the set | bind `IssueQuery.Projects` once |
 | An org sees nothing but owns a project | key missing from `projectsByOrg` | check `AssignProjectToOrg` |
-| `?project=all` shows one project | expected until that screen's slice lands | see the table above |
+| `?project=all` shows one project | the handler still calls `scopedPerf` or `scopedToolbar` | switch it to the set resolver, then bind `projectFilter()` |
+| A merged p95 names a request nobody made | two per-project percentiles were averaged | recompute from the merged sample |
+| The performance service dropdown names a foreign service | the page called `Services("")` | fan out over `projectFilter()` |
 | A zero-project org gets 500 | resolver bypassed on that route | route it through `scopeToolbar` |
 
 ## Operations
 
 ```sh
-go test ./internal/web -run 'TestZeroProjectOrgSeesNothing|TestForeignProjectKeyIsNotFound'
+go test ./internal/web -run 'TestZeroProjectOrgSeesNothing|TestForeignProjectKeyIsNotFound|TestMultiProjectPerformance'
+go test ./internal/web -run TestGoldenPerformancePages
 ```
 
 Both guards are red if the resolver stops sealing: the first leaks another org's
-error message, the second answers 200 where a 404 belongs.
+error message, the second answers 200 where a 404 belongs. The third set is red
+when a set read collapses to one project or loses its filter, and the golden run
+is red the moment a single-project org's HTML moves.

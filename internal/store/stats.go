@@ -130,13 +130,21 @@ func (s *Store) Levels(project, typ string) ([]LevelCount, error) {
 // overall latency percentiles plus the slowest routes by average duration.
 // Row collection is capped (maxStatsRows) so a busy day cannot wedge the UI.
 func (s *Store) RequestStats(project string, hours int) (count int64, p50, p95 float64, routes []RouteStat, err error) {
+	return s.requestStats("(? = '' OR project_key = ?)", []any{project, project}, hours)
+}
+
+// requestStats is the one read behind both the single-project and the set
+// variant. The caller supplies the project predicate, so the legacy screen keeps
+// today's exact SQL while a set screen binds its keys through projectInClause
+// (#33).
+func (s *Store) requestStats(where string, args []any, hours int) (count int64, p50, p95 float64, routes []RouteStat, err error) {
 	if hours <= 0 || hours > 168 {
 		hours = 24
 	}
 	cutoff := time.Now().Add(-time.Duration(hours) * time.Hour).Unix()
 	rows, err2 := s.rdb.Query(`SELECT name, duration_ms FROM profiles
-		WHERE type = 'request' AND (? = '' OR project_key = ?) AND created_at >= ?
-		ORDER BY created_at DESC LIMIT ?`, project, project, cutoff, maxStatsRows)
+		WHERE type = 'request' AND `+where+` AND created_at >= ?
+		ORDER BY created_at DESC LIMIT ?`, append(args, cutoff, maxStatsRows)...)
 	if err2 != nil {
 		return 0, 0, 0, nil, err2
 	}
@@ -174,9 +182,9 @@ func (s *Store) RequestStats(project string, hours int) (count int64, p50, p95 f
 	if count == 0 {
 		return 0, 0, 0, nil, nil
 	}
-	sort.Float64s(all)
-	p50 = all[len(all)*50/100]
-	p95 = all[min(len(all)-1, len(all)*95/100)]
+	// percentileOf is the one index rule the store uses, so a merged p95 and a
+	// journey's p95 are comparable numbers instead of two near-misses.
+	p50, p95 = percentileOf(all)
 	for name, a := range byName {
 		routes = append(routes, RouteStat{Name: name, Count: a.n, AvgMs: a.sum / float64(a.n), MaxMs: a.max})
 	}
@@ -208,14 +216,20 @@ func (d LatencyDelta) DeltaPct() float64 {
 // two windows and capped at maxStatsRows, so it stays an index range rather
 // than a table scan.
 func (s *Store) RequestP95Delta(project string, hours int) (LatencyDelta, error) {
+	return s.requestP95Delta("(? = '' OR project_key = ?)", []any{project, project}, hours)
+}
+
+// requestP95Delta is the shared core. The predicate picks one project or a set,
+// and the two windows split on the same clock either way (#33).
+func (s *Store) requestP95Delta(where string, args []any, hours int) (LatencyDelta, error) {
 	if hours <= 0 || hours > 168 {
 		hours = 24
 	}
 	now := time.Now()
 	rows, err := s.rdb.Query(`SELECT duration_ms, created_at FROM profiles
-		WHERE type = 'request' AND (? = '' OR project_key = ?) AND created_at >= ?
+		WHERE type = 'request' AND `+where+` AND created_at >= ?
 		ORDER BY created_at DESC LIMIT ?`,
-		project, project, now.Add(-2*time.Duration(hours)*time.Hour).Unix(), maxStatsRows)
+		append(args, now.Add(-2*time.Duration(hours)*time.Hour).Unix(), maxStatsRows)...)
 	if err != nil {
 		return LatencyDelta{}, err
 	}

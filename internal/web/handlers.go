@@ -1329,14 +1329,7 @@ func (s *server) perfData(r *http.Request, f perfFilter, page Page) map[string]a
 	data["ScopeBar"] = false
 	data["Filter"] = f
 	data["EntrySpecs"] = entrySpecs
-	names := make([]string, 0, 4)
-	if list, err := s.st.Services(f.Project); err == nil {
-		for _, svc := range list {
-			names = append(names, svc.Name)
-		}
-	}
-	sort.Strings(names)
-	data["ServiceNames"] = names
+	data["ServiceNames"] = s.serviceNames(f)
 	return data
 }
 
@@ -1370,11 +1363,7 @@ func (s *server) routeInfo() (map[int64]routeInfo, map[int64]store.Service, erro
 // journeyInputs reads materialised journeys with their hops and coverage. The
 // per-journey reads are bounded by the page's own row cap, which is the budget
 // the per-tab pages spent on profile reads before this layout.
-func (s *server) journeyInputs(project, entryKind string, limit int) ([]journeyInput, error) {
-	list, err := s.st.Journeys(project, entryKind, limit)
-	if err != nil {
-		return nil, err
-	}
+func (s *server) journeyInputs(list []store.Journey) ([]journeyInput, error) {
 	out := make([]journeyInput, 0, len(list))
 	for _, j := range list {
 		hops, err := s.st.JourneyHops(j.ID)
@@ -1407,7 +1396,7 @@ func (f perfFilter) projectFilter() []string {
 // handleJourneys is /performance: which end-to-end paths exist, how slow they
 // are end-to-end, and which hop dominates each one.
 func (s *server) handleJourneys(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.scopedPerf(w, r)
+	f, ok := s.scopedPerfMulti(w, r)
 	if !ok {
 		return
 	}
@@ -1418,7 +1407,12 @@ func (s *server) handleJourneys(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	in, err := s.journeyInputs(f.Project, f.Entry, 50)
+	list, err := journeysFor(s.st, f, f.Entry, 50)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	in, err := s.journeyInputs(list)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -1437,7 +1431,7 @@ func (s *server) handleJourneys(w http.ResponseWriter, r *http.Request) {
 	// The honest empty state: a page with no journeys but thousands of profiles
 	// says how many arrived without a chain, because "nothing here" reads as a
 	// broken monitor when the real cause is a producer on the old line.
-	if n, err := s.st.SpanlessProfiles(f.Project, f.Hours()); err == nil {
+	if n, err := spanlessProfiles(s.st, f); err == nil {
 		data["Spanless"] = n
 	}
 	if err := s.journeys.ExecuteTemplate(w, "layout", data); err != nil {
@@ -1448,7 +1442,7 @@ func (s *server) handleJourneys(w http.ResponseWriter, r *http.Request) {
 // handleRouteList is /performance/routes: which service's route is slow, and who
 // calls it.
 func (s *server) handleRouteList(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.scopedPerf(w, r)
+	f, ok := s.scopedPerfMulti(w, r)
 	if !ok {
 		return
 	}
@@ -1459,12 +1453,17 @@ func (s *server) handleRouteList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	in, err := s.journeyInputs(f.Project, f.Entry, 200)
+	list, err := journeysFor(s.st, f, f.Entry, 200)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	profiles, err := s.st.RouteIndex(f.Project, f.Hours(), 200)
+	in, err := s.journeyInputs(list)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	profiles, err := routeIndex(s.st, f, f.Hours(), 200)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -1480,6 +1479,12 @@ func (s *server) handleRouteList(w http.ResponseWriter, r *http.Request) {
 		rows = kept
 	}
 	data["Rows"] = rows
+	// The set-only summary answers "is the whole org slower than it was?" beside
+	// the per-route rows. It stays off a single-project org and off an
+	// unrestricted caller, so no existing page gains a row.
+	if f.AllProjects {
+		data["SetStats"] = s.routeSetStats(f)
+	}
 	if err := s.routeList.ExecuteTemplate(w, "layout", data); err != nil {
 		log.Printf("render routes: %v", err)
 	}
@@ -1526,7 +1531,12 @@ func (s *server) handleRouteByID(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	in, err := s.journeyInputs(project, f.Entry, 200)
+	list, err := s.st.Journeys(project, f.Entry, 200)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	in, err := s.journeyInputs(list)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -1587,6 +1597,31 @@ func (s *server) handleRouteByID(w http.ResponseWriter, r *http.Request) {
 	if err := s.routeDetail.ExecuteTemplate(w, "layout", data); err != nil {
 		log.Printf("render route detail: %v", err)
 	}
+}
+
+// RouteSetStats is the org-wide latency strip the routes page shows when it
+// reads a project set: how many samples, the merged percentiles, and the change
+// against the preceding equal-length window.
+type RouteSetStats struct {
+	Requests int64
+	P50Ms    float64
+	P95Ms    float64
+	DeltaPct float64
+}
+
+// routeSetStats computes that strip. A failed read renders no strip rather than a
+// zero: a 0 ms p95 would read as a healthy fleet.
+func (s *server) routeSetStats(f perfFilter) *RouteSetStats {
+	n, p50, p95, _, err := requestStats(s.st, f, f.Hours())
+	if err != nil {
+		log.Printf("route set stats: %v", err)
+		return nil
+	}
+	stats := &RouteSetStats{Requests: n, P50Ms: p50, P95Ms: p95}
+	if d, derr := requestP95Delta(s.st, f, f.Hours()); derr == nil {
+		stats.DeltaPct = d.DeltaPct()
+	}
+	return stats
 }
 
 // journeyHasRoute reports whether a chain walks through one route pattern.
