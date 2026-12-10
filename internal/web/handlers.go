@@ -593,7 +593,11 @@ func safeBack(v string) string {
 // single defect.
 func (s *server) topDefects(t toolbar, scope map[string]bool, hours, limit int) ([]store.Issue, map[int64][]int64, error) {
 	q := store.IssueQuery{Project: t.Project, Type: "error", Status: "open", Sort: "pain", Limit: limit}
-	if scope != nil {
+	if t.AllProjects {
+		// The set is bound in SQL, so the org filter below becomes a second lock
+		// rather than the only one.
+		q.Projects = t.Projects
+	} else if scope != nil {
 		q.Limit = limit * 10
 	}
 	issues, err := s.st.Issues(q)
@@ -612,7 +616,7 @@ func (s *server) topDefects(t toolbar, scope map[string]bool, hours, limit int) 
 		}
 		issues = kept
 	}
-	spark, _ := s.st.IssueSparklines(t.Project, hours)
+	spark, _ := issueSparklines(s.st, t, hours)
 	return issues, spark, nil
 }
 
@@ -2158,7 +2162,7 @@ func (s *server) handleOrgAssign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.scopedToolbar(w, r)
+	t, ok := s.scopedToolbarMulti(w, r)
 	if !ok {
 		return
 	}
@@ -2219,14 +2223,26 @@ func (s *server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		data["Spark"] = spark
 		data["Card"] = s.projectCard(store.DashboardRow{Summary: sum, Trend: trend}, hours, t.Env)
 	}
-	if top, qerr := s.st.QueryLeaderboard(t.Project, hours, 5); qerr == nil && len(top) > 0 {
-		data["TopQueries"] = top
-	}
-	if jobs, jerr := s.st.JobLeaderboard(t.Project, hours, 5); jerr == nil {
-		data["Jobs"] = jobs
-	}
-	if rels, rerr := s.st.ReleasesWithHealth(t.Project, 5); rerr == nil {
-		data["Releases"] = rels
+	if t.AllProjects {
+		if top, qerr := s.st.QueryLeaderboardForProjects(t.Projects, hours, 5); qerr == nil && len(top) > 0 {
+			data["TopQueries"] = top
+		}
+		if jobs, jerr := s.st.JobLeaderboardForProjects(t.Projects, hours, 5); jerr == nil {
+			data["Jobs"] = jobs
+		}
+		if rels, rerr := s.st.ReleasesWithHealthForProjects(t.Projects, 5); rerr == nil {
+			data["Releases"] = rels
+		}
+	} else {
+		if top, qerr := s.st.QueryLeaderboard(t.Project, hours, 5); qerr == nil && len(top) > 0 {
+			data["TopQueries"] = top
+		}
+		if jobs, jerr := s.st.JobLeaderboard(t.Project, hours, 5); jerr == nil {
+			data["Jobs"] = jobs
+		}
+		if rels, rerr := s.st.ReleasesWithHealth(t.Project, 5); rerr == nil {
+			data["Releases"] = rels
+		}
 	}
 	if err := s.dashboard.ExecuteTemplate(w, "layout", data); err != nil {
 		log.Printf("render dashboard: %v", err)
