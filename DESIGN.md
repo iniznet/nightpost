@@ -10,6 +10,8 @@
 
 A page that breaks a rule here is a bug, not a taste difference.
 
+Responsive behaviour, motion and the screenshot gap: `docs/design-notes.md`.
+
 ## Tokens
 
 One accent. Colour carries status and nothing else: a number is never coloured to
@@ -185,23 +187,9 @@ scope. Project cards become a one-line strip; the aggregates below each carry a
 Project column. This is the 10-second answer PRODUCT.md promises, and it is the
 one place the shell spends its emphasis.
 
-## Responsive
-
-One breakpoint at 720px. The sticky bar keeps both lines; scope controls reach
-44px on touch. Wide tables scroll inside their own box, never the page.
-
-## Motion
-
-Hover states only. No entrances, no scroll effects — an ops tool must not move
-under an on-call reader.
-
 ## Bans
 
 No decorative gradients, no glass beyond the sticky bar's blur, no icon fonts,
 no client-side state, no light mode. Auto-refresh only on the log stream. No
 two controls for one decision. No chart beside a number.
 
-## Known gap
-
-`docs/screenshots/*` predate this shell. Regenerating them needs a human
-browser session; the file names and capture paths stay the same.

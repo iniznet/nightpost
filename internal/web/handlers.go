@@ -2671,16 +2671,12 @@ func (s *server) resolveHandler(resolved bool) http.HandlerFunc {
 			s.failStatus(w, r, http.StatusBadRequest, "a note must be 2000 characters or fewer")
 			return
 		}
-		if err := s.st.SetResolved(id, resolved); err != nil {
+		// State and audit commit together. An audit row that cannot be written
+		// fails the request instead of leaving a silent state change behind
+		// (iniznet/nightpost#31).
+		if err := s.st.SetResolvedWithAudit(id, resolved, actorEmail(r), note); err != nil {
 			s.fail(w, r, err)
 			return
-		}
-		action := "issue.reopen"
-		if resolved {
-			action = "issue.resolve"
-		}
-		if err := s.st.RecordIssueAction(actorEmail(r), action, id, note); err != nil {
-			log.Printf("audit %s %d: %v", action, id, err)
 		}
 		if back := safeBack(r.FormValue("from")); back != "" {
 			http.Redirect(w, r, back, http.StatusSeeOther)
