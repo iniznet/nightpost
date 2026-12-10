@@ -21,6 +21,28 @@
 </table>
 <div class="actions"><button type="submit">Save</button></div>
 </form>
+<h2>Per-project ingest health <span class="faint">(since restart)</span></h2>
+{{if .IngestRows}}
+<table>
+<thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Last seen</th><th scope="col">Accepted</th><th scope="col">Auth rejected</th><th scope="col">CORS blocked</th><th scope="col">Throttled</th><th scope="col">Rejected payload</th></tr></thead>
+<tbody>
+{{range .IngestRows}}
+<tr>
+  <td class="mono">{{.Key}}{{if eq .Key "_unknown"}}<div class="faint">global bucket: unregistered project names</div>{{end}}</td>
+  <td>{{.Status}}</td>
+  <td>{{if .LastSeen}}{{rel .LastSeen}} ago{{else}}<span class="dim">never</span>{{end}}</td>
+  <td>{{.Accepted}}</td>
+  <td>{{.AuthRejected}}</td>
+  <td>{{.CORSRejected}}</td>
+  <td>{{.RateLimited}}</td>
+  <td>{{.Rejected}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+<p class="faint">Counters reset on restart; last-seen is persisted. <b>_unknown</b> is instance-wide and holds traffic for names that are not registered projects — it is shown here, never on an org page.</p>
+{{else}}<p class="empty">No ingest traffic yet.</p>{{end}}
+
 <h2>Not settings (producer-side)</h2>
 <p class="faint">Sampling rates, the Sentry DSN and the log-channel list belong to the <b>producer</b> repos (Laravel / SvelteKit env) — the monitor only receives what they send, so there is nothing here to tune them. See the per-stack producer guides in docs/producers/.</p>
 {{end}}

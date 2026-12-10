@@ -329,6 +329,7 @@ type server struct {
 	trace       *template.Template
 	queries     *template.Template
 	keys        *template.Template
+	keysSetup   *template.Template
 	alerts      *template.Template
 	digest      *template.Template
 	orgs        *template.Template
@@ -400,6 +401,7 @@ var funcMap = template.FuncMap{
 	"mb":    fmtMB,
 	"fn":    prettifyFn,
 	"tl":    toolbarLink,
+	"setupURL": setupURL,
 	"delta": func(v float64) string { return fmt.Sprintf("%+.1f%%", v) },
 	"pct":   func(v, max float64) string { return strconv.FormatFloat(pctOf(v, max), 'f', 1, 64) },
 	"date": func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
@@ -709,6 +711,14 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, extra ma
 		rows = append(rows, SettingRow{Key: m.Key, Label: m.Label, Help: m.Help, Live: m.Live, Value: v})
 	}
 	data["Rows"] = rows
+	// The super-admin table is the only place the shared _unknown bucket is
+	// rendered: it is global, so an org-scoped page must never imply it is
+	// that org's traffic.
+	all := make([]string, 0)
+	for key := range liveDiagnostics() {
+		all = append(all, key)
+	}
+	data["IngestRows"] = diagnosticsFor(all)
 	for k, v := range extra {
 		data[k] = v
 	}
@@ -797,6 +807,7 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 		trace:       mustLayout("trace.html"),
 		queries:     mustLayout("queries.html"),
 		keys:        mustLayout("keys.html"),
+		keysSetup:   mustLayout("keys_setup.html"),
 		orgs:        mustLayout("orgs.html"),
 		settings:    mustLayout("settings.html"),
 		alerts:      mustLayout("alerts.html"),
@@ -888,6 +899,8 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("POST /alerts/rules/delete", s.handleAlertRuleDelete)
 	page.HandleFunc("POST /alerts/rules/mute", s.handleAlertRuleMute)
 	page.HandleFunc("GET /keys", s.handleKeys)
+	page.HandleFunc("GET /keys/setup", s.handleKeySetup)
+	page.HandleFunc("POST /keys/create", s.handleKeyCreate)
 	page.HandleFunc("POST /keys/rotate", s.handleKeyRotate)
 	page.HandleFunc("POST /keys/revoke", s.handleKeyRevoke)
 	page.HandleFunc("POST /keys/origin", s.handleKeyOrigin)
@@ -2248,6 +2261,11 @@ func (s *server) renderKeys(w http.ResponseWriter, r *http.Request, extra map[st
 		projects = scoped
 	}
 	data["ProjectRows"] = projects
+	keys := make([]string, 0, len(projects))
+	for _, p := range projects {
+		keys = append(keys, p.Key)
+	}
+	data["Diagnostics"] = diagnosticsFor(keys)
 	for k, v := range extra {
 		data[k] = v
 	}

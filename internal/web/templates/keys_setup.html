@@ -1,0 +1,39 @@
+{{define "title"}}Setup — {{.Project}} — nightpost{{end}}
+{{define "subtabs"}}{{template "tabsConfigure" .}}{{end}}
+{{define "heading"}}Setup &amp; verification — <span class="mono">{{.Project}}</span>{{end}}
+{{define "content"}}
+<p class="faint"><a href="/keys">← Ingest keys</a> · <a href="/keys/setup?project={{.Project}}">Recheck</a> — this page reads the live registry on each load; no polling, no JavaScript.</p>
+
+<div class="flash"><b>{{.Diagnostic.Status}}</b> — {{.Diagnostic.Detail}}</div>
+
+<h2>Signals</h2>
+<table>
+<thead><tr><th scope="col">Signal</th><th scope="col">Last seen</th></tr></thead>
+<tbody>
+{{range .Diagnostic.Signals}}
+<tr><td>{{.Label}}</td><td>{{if .At}}{{rel .At}} ago{{else}}<span class="dim">not yet seen</span>{{end}}</td></tr>
+{{end}}
+</tbody>
+</table>
+
+<h2>Counters <span class="faint">(since restart)</span></h2>
+<table>
+<thead><tr><th scope="col">Accepted</th><th scope="col">Auth rejected</th><th scope="col">CORS blocked</th><th scope="col">Throttled</th><th scope="col">Rejected payload</th></tr></thead>
+<tbody><tr>
+<td>{{.Diagnostic.Accepted}}</td>
+<td>{{.Diagnostic.AuthRejected}}</td>
+<td>{{.Diagnostic.CORSRejected}}</td>
+<td>{{.Diagnostic.RateLimited}}</td>
+<td>{{.Diagnostic.Rejected}}</td>
+</tr></tbody>
+</table>
+<p class="faint">A refusal is counted apart from acceptance, so "waiting for first event" never hides a producer that is being refused.</p>
+
+<h2>Connect a producer</h2>
+{{if not .HasKey}}<p class="faint">This project has no ingest key yet — <a href="/keys">issue one</a> before using the snippets below.</p>{{end}}
+{{range .Snippets}}
+<h3>{{.Title}}</h3>
+<p class="faint">{{.Note}}</p>
+<pre><code>{{.Code}}</code></pre>
+{{end}}
+{{end}}

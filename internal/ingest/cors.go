@@ -34,6 +34,7 @@ func WithCORSSource(origin func(*http.Request) string, next http.HandlerFunc) ht
 		}
 		value, ok := corsValue(list, r.Header.Get("Origin"))
 		if !ok {
+			Metrics.CORSRejected(PathProject(r))
 			// A browser call from an origin the project did not allowlist is
 			// refused out loud rather than answered without CORS headers, so
 			// the failure is countable and diagnosable instead of silent.

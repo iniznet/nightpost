@@ -281,6 +281,7 @@ func WithKeyGate(g *KeyGate, resolveProject func(*http.Request) string, next htt
 			presented := presentedKey(r)
 			if presented == "" || !constantTimeEqual(want, store.HashIngestKey(presented)) {
 				g.rejected.Add(1)
+				Metrics.AuthRejected(project)
 				http.Error(w, "invalid ingest key", http.StatusUnauthorized)
 				return
 			}
@@ -292,6 +293,7 @@ func WithKeyGate(g *KeyGate, resolveProject func(*http.Request) string, next htt
 		if !g.seen.has(project) {
 			if g.requireKeys {
 				g.refused.Add(1)
+				Metrics.AuthRejected(project)
 				http.Error(w, "ingest keys required", http.StatusUnauthorized)
 				return
 			}
@@ -302,6 +304,7 @@ func WithKeyGate(g *KeyGate, resolveProject func(*http.Request) string, next htt
 				exists = g.projectExists(project)
 				if !exists {
 					g.refused.Add(1)
+					Metrics.AuthRejected(project)
 					http.Error(w, "unknown project — register it at /keys", http.StatusUnauthorized)
 					return
 				}
@@ -310,6 +313,7 @@ func WithKeyGate(g *KeyGate, resolveProject func(*http.Request) string, next htt
 				if c, ok := g.store.(projectCounter); ok {
 					if n, err := c.UnsignedProjectCount(); err == nil && n >= g.maxAuto {
 						g.refused.Add(1)
+						Metrics.RateLimited(project)
 						http.Error(w, "auto-provision limit reached — issue an ingest key at /keys", http.StatusTooManyRequests)
 						return
 					}

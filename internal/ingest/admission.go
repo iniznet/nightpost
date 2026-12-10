@@ -251,6 +251,9 @@ func settingForItem(item string) string {
 // Allow reports whether one ingest event for the project fits its budget.
 func (sh *Shaper) Allow(project string) bool {
 	ok, _ := sh.admit(project)
+	if !ok {
+		Metrics.RateLimited(project)
+	}
 	return ok
 }
 
