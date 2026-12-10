@@ -1,6 +1,9 @@
 package store
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // projectInClause renders a project predicate bound to the given keys. It fails
 // closed: no keys means no rows, never an unfiltered read. The single-key form
@@ -125,4 +128,72 @@ func (s *Store) LatestReleaseForProjects(projects []string, env string) (*Releas
 		}
 	}
 	return newest, nil
+}
+
+// QueryLeaderboardForProjects merges the slowest queries of a project set: one
+// call per project, then the global top N. A per-project LIMIT is safe because
+// the merged answer is taken from each project's own best rows.
+func (s *Store) QueryLeaderboardForProjects(projects []string, hours, limit int) ([]QueryAgg, error) {
+	if len(projects) == 1 {
+		return s.QueryLeaderboard(projects[0], hours, limit)
+	}
+	var out []QueryAgg
+	for _, p := range projects {
+		rows, err := s.QueryLeaderboard(p, hours, limit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].TotalMs != out[j].TotalMs {
+			return out[i].TotalMs > out[j].TotalMs
+		}
+		return out[i].Count > out[j].Count
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// JobLeaderboardForProjects is the same merge for jobs, ordered by the latest
+// run so a quiet project never hides a busy one.
+func (s *Store) JobLeaderboardForProjects(projects []string, hours, limit int) ([]JobAgg, error) {
+	if len(projects) == 1 {
+		return s.JobLeaderboard(projects[0], hours, limit)
+	}
+	var out []JobAgg
+	for _, p := range projects {
+		rows, err := s.JobLeaderboard(p, hours, limit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].LastRunAt.After(out[j].LastRunAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// ReleasesWithHealthForProjects merges release lists newest first across a set.
+func (s *Store) ReleasesWithHealthForProjects(projects []string, limit int) ([]ReleaseHealth, error) {
+	if len(projects) == 1 {
+		return s.ReleasesWithHealth(projects[0], limit)
+	}
+	var out []ReleaseHealth
+	for _, p := range projects {
+		rows, err := s.ReleasesWithHealth(p, limit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }

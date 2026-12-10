@@ -52,8 +52,8 @@ set in its own change with its own guard:
 | Slice | Screens | Store work |
 |---|---|---|
 | 2a-1 | none — resolver only | zero-project seal, `all` alias, 404 |
+| 2a-3 **done** | `/` Now and the `/share/{token}` landing | summary strip filtered to the set, `QueryLeaderboardForProjects`, `JobLeaderboardForProjects`, `ReleasesWithHealthForProjects` |
 | 2a-2 **done** | `/errors`, `/issues`, `/logs` | `IssueQuery.Projects` (one keyset over `project_key IN (?,…)`), `LevelsForProjects`, `LogLevelsForProjects`, `IssueSparklinesForProjects`, `LatestReleaseForProjects` |
-| 2a-3 | `/` | dashboard summaries + four leaderboards |
 | 2a-4 | `/queries`, `/jobs`, `/releases` | leaderboards via `projectFilter()` |
 | 2a-5 | `/performance`, `/performance/routes` | `RouteIndex`, journeys, percentiles |
 | 2b | row badges, `/orgs` orphaned share status | none |
@@ -64,6 +64,7 @@ set in its own change with its own guard:
 |---|---|---|
 | A page shows rows with no project chip | a new handler skipped `scopedToolbar` | add the guard test row and use the resolver |
 | A merged list shows only the first project | handler still calls `scopedToolbar` | switch it to `scopedToolbarMulti` |
+| A project card names a project the caller does not own | the strip was not filtered by set membership | filter `DashboardSummaries` against `t.Projects` |
 | `/errors` repeats a row on page 2 | the cursor was built per project instead of over the set | bind `IssueQuery.Projects` once |
 | An org sees nothing but owns a project | key missing from `projectsByOrg` | check `AssignProjectToOrg` |
 | `?project=all` shows one project | expected until that screen's slice lands | see the table above |
