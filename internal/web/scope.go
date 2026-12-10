@@ -230,14 +230,14 @@ func (a *AccessScope) visibleOrgs(all []store.Org) []store.Org {
 // the response itself and returns false when the request names something the
 // caller may not see.
 func (s *server) scopeToolbar(w http.ResponseWriter, r *http.Request, t toolbar) (toolbar, bool) {
-	return s.scopeToolbarOpts(w, r, t, false)
+	return s.scopeToolbarOpts(w, r, t, false, false)
 }
 
 // scopedToolbarMulti resolves like scopedToolbar and lets a screen that can read
 // a project set opt into it. It is opt-in because most screens still pass the
 // single project into a query, and an empty project there means every tenant.
 func (s *server) scopedToolbarMulti(w http.ResponseWriter, r *http.Request) (toolbar, bool) {
-	t, ok := s.scopeToolbarOpts(w, r, parseToolbar(r.URL.Query()), true)
+	t, ok := s.scopeToolbarOpts(w, r, parseToolbar(r.URL.Query()), true, false)
 	if ok {
 		if sc := accessScope(r); sc != nil {
 			t.Share = sc.shareToken
@@ -246,7 +246,24 @@ func (s *server) scopedToolbarMulti(w http.ResponseWriter, r *http.Request) (too
 	return t, ok
 }
 
-func (s *server) scopeToolbarOpts(w http.ResponseWriter, r *http.Request, t toolbar, allowAll bool) (toolbar, bool) {
+// scopedConfigure resolves the scope for a CONFIGURE page: one that reads
+// org-level state or creates the org's first project.
+//
+// An org with no projects must reach these pages, because creating that first
+// project is exactly what the sealed empty state would otherwise block (#44).
+// The opt-in is per handler on purpose: a telemetry handler cannot inherit it by
+// accident, so the empty-state seal stays exactly as wide as it was.
+func (s *server) scopedConfigure(w http.ResponseWriter, r *http.Request) (toolbar, bool) {
+	t, ok := s.scopeToolbarOpts(w, r, parseToolbar(r.URL.Query()), false, true)
+	if ok {
+		if sc := accessScope(r); sc != nil {
+			t.Share = sc.shareToken
+		}
+	}
+	return t, ok
+}
+
+func (s *server) scopeToolbarOpts(w http.ResponseWriter, r *http.Request, t toolbar, allowAll, allowEmptyOrg bool) (toolbar, bool) {
 	sc := accessScope(r)
 	if sc.unrestricted() {
 		return t, true
@@ -266,8 +283,16 @@ func (s *server) scopeToolbarOpts(w http.ResponseWriter, r *http.Request, t tool
 	// answered here and never reaches a handler (#33).
 	keys := sc.projectsForOrg(org.OrgID)
 	if len(keys) == 0 {
-		s.renderNoProjects(w)
-		return t, false
+		if !allowEmptyOrg {
+			s.renderNoProjects(w)
+			return t, false
+		}
+		// A configure page needs the ORG, never a project: t.Org stays set and
+		// t.Project stays empty. Every list on those pages filters through
+		// projectScope(t) (ProjectsInOrg -> empty) or canSeeProject, so an empty
+		// project string here can never read as "every tenant".
+		t.Project, t.Projects, t.AllProjects = "", nil, false
+		return t, true
 	}
 	// "all" is the selector's native spelling for the empty value.
 	t.MultiProject = allowAll && len(keys) > 1
@@ -299,7 +324,7 @@ func (s *server) scopedToolbar(w http.ResponseWriter, r *http.Request) (toolbar,
 // scopedPerfMulti is scopedPerf for a screen that can read a project set.
 func (s *server) scopedPerfMulti(w http.ResponseWriter, r *http.Request) (perfFilter, bool) {
 	f := parsePerfFilter(r.URL.Query())
-	t, ok := s.scopeToolbarOpts(w, r, f.toolbar, true)
+	t, ok := s.scopeToolbarOpts(w, r, f.toolbar, true, false)
 	if !ok {
 		return f, false
 	}

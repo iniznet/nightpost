@@ -102,7 +102,9 @@ func (s *server) alertsOrg(w http.ResponseWriter, r *http.Request) (store.Org, t
 // still decides: a foreign ?org= is 404 before anything renders.
 func (s *server) pageOrg(w http.ResponseWriter, r *http.Request) (store.Org, toolbar, bool) {
 	sc := accessScope(r)
-	t, ok := s.scopedToolbar(w, r)
+	// Alerts and the digest are configure pages: an org with zero projects must
+	// still configure them (#44).
+	t, ok := s.scopedConfigure(w, r)
 	if !ok {
 		return store.Org{}, t, false
 	}
