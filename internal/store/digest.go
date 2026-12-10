@@ -103,7 +103,8 @@ type WeeklyDigest struct {
 	SlowestP95  float64
 	Requests    int64
 
-	Projects  []DigestProject
+	Resolved []ResolvedIssue
+	Projects []DigestProject
 	TopIssues []DigestIssue
 	Journeys  []DigestJourney
 	Missed    []DigestMiss
@@ -112,6 +113,15 @@ type WeeklyDigest struct {
 	// Quiet is true when no project in the org produced a single event this week.
 	// The renderer must say so instead of printing an empty shell.
 	Quiet bool
+}
+
+// ResolvedIssue is one closed issue with its latest resolution note.
+type ResolvedIssue struct {
+	ID         int64
+	Project    string
+	Title      string
+	Note       string
+	ResolvedAt time.Time
 }
 
 // Settings validation bounds.
@@ -375,6 +385,11 @@ func (s *Store) BuildWeeklyDigest(orgID int64, end time.Time) (WeeklyDigest, err
 		dg.Quiet = true
 		return dg, nil
 	}
+	resolved, rerr := s.ResolvedIssuesSince(orgID, from.Unix(), 5)
+	if rerr != nil {
+		return dg, rerr
+	}
+	dg.Resolved = resolved
 	clause, args := projectClause(projects)
 
 	counts := func(typ string, start, stop time.Time) (map[string]int64, error) {
