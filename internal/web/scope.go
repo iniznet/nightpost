@@ -230,6 +230,23 @@ func (a *AccessScope) visibleOrgs(all []store.Org) []store.Org {
 // the response itself and returns false when the request names something the
 // caller may not see.
 func (s *server) scopeToolbar(w http.ResponseWriter, r *http.Request, t toolbar) (toolbar, bool) {
+	return s.scopeToolbarOpts(w, r, t, false)
+}
+
+// scopedToolbarMulti resolves like scopedToolbar and lets a screen that can read
+// a project set opt into it. It is opt-in because most screens still pass the
+// single project into a query, and an empty project there means every tenant.
+func (s *server) scopedToolbarMulti(w http.ResponseWriter, r *http.Request) (toolbar, bool) {
+	t, ok := s.scopeToolbarOpts(w, r, parseToolbar(r.URL.Query()), true)
+	if ok {
+		if sc := accessScope(r); sc != nil {
+			t.Share = sc.shareToken
+		}
+	}
+	return t, ok
+}
+
+func (s *server) scopeToolbarOpts(w http.ResponseWriter, r *http.Request, t toolbar, allowAll bool) (toolbar, bool) {
 	sc := accessScope(r)
 	if sc.unrestricted() {
 		return t, true
@@ -252,11 +269,16 @@ func (s *server) scopeToolbar(w http.ResponseWriter, r *http.Request, t toolbar)
 		s.renderNoProjects(w)
 		return t, false
 	}
-	// "all" is the selector's native spelling for the empty value; both resolve
-	// to the org's first project until the multi-project screens land.
-	if t.Project == "" || t.Project == "all" {
+	// "all" is the selector's native spelling for the empty value.
+	t.MultiProject = allowAll && len(keys) > 1
+	switch {
+	case t.MultiProject && (t.Project == "" || t.Project == "all"):
+		// The screen reads the whole set. Project stays empty and the query
+		// binds Projects, so no legacy predicate ever sees an empty string.
+		t.Project, t.Projects, t.AllProjects = "", keys, true
+	case t.Project == "" || t.Project == "all":
 		t.Project = keys[0]
-	} else if !sc.projectInOrg(t.Project, org.OrgID) {
+	case !sc.projectInOrg(t.Project, org.OrgID):
 		http.NotFound(w, r)
 		return t, false
 	}

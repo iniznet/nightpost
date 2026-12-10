@@ -232,7 +232,7 @@ summary::marker{color:var(--faint)}
     </select>
     {{if .Scope}}<label class="sc" for="sc-project">project</label>
     <select id="sc-project" name="project">
-      {{if .IsSuperadmin}}<option value="">all projects</option>{{end}}
+      {{if or .IsSuperadmin .Toolbar.MultiProject}}<option value=""{{if .Toolbar.AllProjects}} selected{{end}}>all projects</option>{{end}}
       {{range .Projects}}<option value="{{.}}"{{if eq $.Toolbar.Project .}} selected{{end}}>{{.}}</option>{{end}}
     </select>
     <label class="sc" for="sc-range">range</label>
