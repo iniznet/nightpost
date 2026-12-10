@@ -296,6 +296,20 @@ func (s *server) scopedToolbar(w http.ResponseWriter, r *http.Request) (toolbar,
 	return t, ok
 }
 
+// scopedPerfMulti is scopedPerf for a screen that can read a project set.
+func (s *server) scopedPerfMulti(w http.ResponseWriter, r *http.Request) (perfFilter, bool) {
+	f := parsePerfFilter(r.URL.Query())
+	t, ok := s.scopeToolbarOpts(w, r, f.toolbar, true)
+	if !ok {
+		return f, false
+	}
+	if sc := accessScope(r); sc != nil {
+		t.Share = sc.shareToken
+	}
+	f.toolbar = t
+	return f, true
+}
+
 // scopedPerf is the same contract for the performance filter bar.
 func (s *server) scopedPerf(w http.ResponseWriter, r *http.Request) (perfFilter, bool) {
 	f := parsePerfFilter(r.URL.Query())
