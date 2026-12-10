@@ -83,6 +83,21 @@ func (s *Store) ListOrgs() ([]Org, error) {
 	return out, rows.Err()
 }
 
+// OrgByID reads one org by id, for callers that hold the id rather than the slug.
+func (s *Store) OrgByID(id int64) (Org, error) {
+	var o Org
+	var created int64
+	err := s.rdb.QueryRow(`SELECT id, name, slug, created_at FROM orgs WHERE id = ?`, id).
+		Scan(&o.ID, &o.Name, &o.Slug, &created)
+	if err != nil {
+		return o, err
+	}
+	if created > 0 {
+		o.CreatedAt = time.Unix(created, 0)
+	}
+	return o, nil
+}
+
 // OrgBySlug resolves an org by slug; an empty slug resolves the default org.
 func (s *Store) OrgBySlug(slug string) (Org, error) {
 	slug = strings.TrimSpace(strings.ToLower(slug))

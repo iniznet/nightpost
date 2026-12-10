@@ -1,6 +1,7 @@
 {{define "title"}}Now — nightpost{{end}}
 {{define "heading"}}{{if .All}}Now{{else}}{{.Summary.Project}}{{end}}{{end}}
 {{define "content"}}
+<p class="faint no-print"><a href="{{tl .Toolbar "/digest"}}">Weekly health digest</a> — last 7 days, printable. Send it to a client, or open it and print.</p>
 {{if .All}}
 {{if .Cards}}
 <div class="strip" aria-label="Projects in scope">

@@ -163,6 +163,20 @@ func (a *AccessScope) canWriteAny() bool {
 	return false
 }
 
+// canWriteOrg reports whether the caller may change one org's settings: a
+// super-admin, or an owner/admin of that org. A viewer never may.
+func (a *AccessScope) canWriteOrg(orgID int64) bool {
+	if a.unrestricted() {
+		return true
+	}
+	for _, o := range a.Orgs {
+		if o.OrgID == orgID && (o.Role == store.RoleOwner || o.Role == store.RoleAdmin) {
+			return true
+		}
+	}
+	return false
+}
+
 // isOwnerOf reports whether the caller owns one org (member management).
 func (a *AccessScope) isOwnerOf(orgID int64) bool {
 	if a.unrestricted() {
@@ -269,6 +283,15 @@ func (s *server) requireProjectWrite(w http.ResponseWriter, r *http.Request, pro
 		return true
 	}
 	s.failStatus(w, r, http.StatusForbidden, "your role cannot change this project")
+	return false
+}
+
+// requireOrgWrite answers 403 unless the caller may change one org's settings.
+func (s *server) requireOrgWrite(w http.ResponseWriter, r *http.Request, orgID int64) bool {
+	if accessScope(r).canWriteOrg(orgID) {
+		return true
+	}
+	s.failStatus(w, r, http.StatusForbidden, "only an owner or admin can change this")
 	return false
 }
 

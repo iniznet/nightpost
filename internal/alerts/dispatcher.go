@@ -90,7 +90,13 @@ func (d *Dispatcher) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			d.reloadIfChanged()
-			d.Tick(time.Now())
+			now := time.Now()
+			d.Tick(now)
+			// The weekly digest rides the same tick. It is DB-backed only: a file
+			// config has no org to scope a digest to.
+			if d.fromDB {
+				d.maybeSendDigests(now)
+			}
 		}
 	}
 }

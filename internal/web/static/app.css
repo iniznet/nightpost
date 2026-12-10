@@ -102,3 +102,22 @@ a.chip:hover{text-decoration:none;border-color:var(--accent)}
   .perf-table tbody td,.perf-table thead th{padding:0 .45rem}
   .wf-row{grid-template-columns:1fr}
 }
+
+/* The weekly digest is the one page a client prints or saves as PDF. Print hides
+   every navigation affordance and every control: what remains is the report, the
+   org's name, and the footer. */
+.digest-org{font-size:var(--t6);margin:0 0 .25rem}
+.digest-range{margin:0 0 1rem}
+.digest-cards .card{flex:1 1 160px}
+.digest-cards .big{font-size:1.6rem;font-variant-numeric:tabular-nums;font-weight:650}
+@media print{
+  .appbar,.scope,.tabs,.skip,.health,.no-print,.pager,.filterbar{display:none!important}
+  body{background:#fff;color:#000}
+  .wrap{max-width:none;padding:0}
+  .page-head h1{font-size:1.25rem}
+  .card{border-color:#bbb}
+  table{break-inside:auto}
+  tr,td,th{break-inside:avoid}
+  h3{break-after:avoid}
+  a{color:inherit;text-decoration:none}
+}

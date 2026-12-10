@@ -64,7 +64,7 @@ per-project strip, then the aggregates. Each aggregate table carries a Project
 column, so an all-projects row is attributable. The triage card that answers
 "new since release / p95 delta" survives on the single-project view. · `/queries` slow statements · `/jobs` queue/command
 health · `/orgs` organizations (create an org, move projects under it) ·
-`/keys` ingest keys · `/alerts` alert channels and rules · `/settings` operator settings.
+`/keys` ingest keys · `/alerts` alerts · `/digest` weekly digest · `/settings` settings.
 History: the pre-paths (`/issues`, `/logs`, `/profiles`, `/slowest`,
 `/traces`, `/traces/{id}`) keep serving the same content (Expand/Contract).
 ## Settings
@@ -74,17 +74,17 @@ profiles kept per project, and the ingest rate/burst. The process flags are
 **import-once defaults** — a key is seeded only when absent, so a value saved
 in the UI wins from then on, across restarts and redeploys. The retention loop
 re-reads its knobs every cycle, and the shaper re-reads the rate/burst rows
-every ten seconds, so every key is *live* and a saved value applies without a
-restart. `/alerts` owns channels and rules; `-alerts-config` only seeds them once.
+every ten seconds, so every key is *live* and a saved value applies without a restart.
+
+## Weekly digest
+Each org can email a weekly health digest: errors beside last week, open and new
+issues, missed jobs, releases, the slowest journeys. `/digest` renders the same
+report as a printable page a viewer may open. One send per ISO week, ever
+([digest.md](docs/digest.md)).
 ## Tenancy
-An **org** groups projects; every project carries an additive `org_id` and
-every project not explicitly assigned belongs to `Default`. Assignment never
-touches a project's key, so no producer is reconfigured to become tenanted —
-the ingest surface stays project-grain and budgets stay per project (the
-profile keep-window is per project, so a noisy sibling cannot evict another
-org's profiles and traces). Dashboard accounts get a role per org
-(`owner` / `admin` / `viewer`), seeded from the M4 single admin as owner of
-`Default`.
+An **org** groups projects through an additive `projects.org_id`; an unassigned
+project belongs to `Default`. Assignment never touches a project's key, so no
+producer is reconfigured to become tenanted, and budgets stay per project.
 
 **The org hierarchy is an authentication boundary.** `users.is_superadmin` marks an
 instance-wide account, promoted once for pre-existing accounts (sentinel

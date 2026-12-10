@@ -43,6 +43,7 @@
 </table>
 {{end}}
 {{if .CanManageOrgs}}
+<p class="faint">A weekly health email and a printable report are per org: configure them at <a href="{{tl .Toolbar "/digest"}}">Weekly digest</a>.</p>
 <h2>Members</h2>
 <p class="faint">A client account belongs to one org and carries one role. <b>viewer</b> reads telemetry only. <b>owner</b> and <b>admin</b> also triage issues and manage that org's ingest keys. Only a super-admin can create an owner or delete an account.</p>
 {{range .Orgs}}

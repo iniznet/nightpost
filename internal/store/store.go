@@ -273,6 +273,28 @@ func migrate(db *sql.DB) error {
 	created_at INTEGER NOT NULL DEFAULT 0,
 	updated_at INTEGER NOT NULL DEFAULT 0)`},
 		{"idx_alert_rules_org", `CREATE INDEX IF NOT EXISTS idx_alert_rules_org ON alert_rules(org_id, name)`},
+		// The weekly digest: one schedule per org, one run per org per ISO week.
+		// The UNIQUE key is the idempotency guarantee — a week that sent once can
+		// never be claimed again, even after a restart.
+		{"org_digest_settings", `CREATE TABLE IF NOT EXISTS org_digest_settings (
+	org_id INTEGER PRIMARY KEY,
+	enabled INTEGER NOT NULL DEFAULT 0,
+	channel_id INTEGER NOT NULL DEFAULT 0,
+	recipients TEXT NOT NULL DEFAULT '',
+	weekday INTEGER NOT NULL DEFAULT 1,
+	hour_utc INTEGER NOT NULL DEFAULT 8,
+	updated_at INTEGER NOT NULL DEFAULT 0)`},
+		{"digest_runs", `CREATE TABLE IF NOT EXISTS digest_runs (
+	id INTEGER PRIMARY KEY,
+	org_id INTEGER NOT NULL,
+	iso_week TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'sending',
+	attempts INTEGER NOT NULL DEFAULT 0,
+	detail TEXT NOT NULL DEFAULT '',
+	updated_at INTEGER NOT NULL DEFAULT 0,
+	sent_at INTEGER NOT NULL DEFAULT 0,
+	UNIQUE(org_id, iso_week))`},
+		{"idx_digest_runs_week", `CREATE INDEX IF NOT EXISTS idx_digest_runs_week ON digest_runs(iso_week, updated_at)`},
 		{"query_stats", `CREATE TABLE IF NOT EXISTS query_stats (
 	project_key TEXT NOT NULL,
 	fingerprint TEXT NOT NULL,
