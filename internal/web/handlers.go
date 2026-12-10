@@ -854,6 +854,10 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("POST /issues/{id}/resolve", s.resolveHandler(true))
 	page.HandleFunc("POST /issues/{id}/assign", s.handleIssueAssign)
 	page.HandleFunc("POST /issues/{id}/note", s.handleIssueNote)
+	page.HandleFunc("POST /issues/{id}/ignore", s.handleIssueIgnore)
+	page.HandleFunc("POST /issues/{id}/merge", s.handleIssueMerge)
+	page.HandleFunc("POST /issues/{id}/unmerge", s.handleIssueUnmerge)
+	page.HandleFunc("POST /issues/bulk", s.handleIssuesBulk)
 	page.HandleFunc("POST /issues/{id}/reopen", s.resolveHandler(false))
 	page.HandleFunc("GET /logs", s.handleLogs)
 
@@ -1166,6 +1170,13 @@ func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	userCounts, _ := s.st.UserCounts(ids)
 	data["UserCounts"] = userCounts
+	// R2-3: the bulk bar. A viewer (and a share request) renders no form at all,
+	// so a read-only account keeps today's markup.
+	bulk := t.Share == "" && accessScope(r).canWriteAny()
+	data["CanTriage"] = bulk
+	if bulk {
+		data["Assignees"] = mustAssignees(s.st, s.orgID(t))
+	}
 	if len(issues) == 50 {
 		v := url.Values{}
 		v.Set("type", f.Type)
@@ -1235,7 +1246,7 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	uc, _ := s.st.UserCounts([]int64{issue.ID})
 	data["ImpactedUsers"] = uc[issue.ID]
-	data["Views"] = buildOccViews(occurrences)
+	data["Views"] = buildOccViews(occurrences, t.Share != "")
 
 	// S6: the accountability surface. A share link gets state and time only;
 	// staff emails and free-text notes never cross that boundary.

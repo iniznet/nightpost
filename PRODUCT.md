@@ -38,7 +38,12 @@ widen or narrow the tenant scope silently.
 - *Exceptions* (default): exception-class defect list, filters, trend
   sparklines, keyset pagination, per-fingerprint detail at `/issues/{id}`.
   Only an exception carries a resolve state; log-type pseudo-issues stay out of
-  this stream.
+  this stream. A writer also gets one checkbox per row and one bar to resolve,
+  reopen, ignore for 24 h or assign the whole selection in a single transaction;
+  a viewer gets no form. The detail page mutes for 1 h / 24 h / 7 d (or unmutes)
+  and folds a duplicate in, each with its own audit row. Search reads an FTS5
+  index over title, class, fingerprint and channel, so a class name finds its
+  defects without a table scan.
 - *Logs*: the Monolog stream (type=log) with level / channel / env filters and
   a 15 s refresh, cross-linked with Exceptions. Read-only: a log group is an
   event stream, so it renders no Resolve control and the resolve endpoint
@@ -110,19 +115,14 @@ Reproduce with `MONITOR_SCALE=1 go test ./internal/store/ -run TestScaleLatency 
 (env-gated so CI never pays for it; `MONITOR_SCALE_DB=<path>` writes a real file
 so you can point a server at the same data).
 The number to plan with is the **write** ceiling: roughly one order of magnitude
-below 10k events/s on commodity hardware, and it does not improve with more
-cores because there is one writer. That is the honest limit of the
-one-binary-one-file design, and it is far above what a mid-size application
-produces (a 500 req/s app sampling 5% is ~25 events/s). Past it, the answer is
-more instances with different projects, not a bigger instance.
-**Hourly rollups were considered and NOT built.** The phase was conditional on
-measured dashboard slowness, and the measurement says the dashboard is fine: one
-query exceeds 100ms, everything else is under 30ms. Materializing hourly buckets
-would have added a write-path cost, a second source of truth and a rebuild job to
-fix a 132ms read. The one slow query was fixed instead by letting it drive from
-`issues` through the covering index already on the table (213ms -> 132ms), after
-measuring that a new index traded 31% of ingest throughput for it and was
-rejected.
+below 10k events/s, and more cores do not help because there is one writer. That
+is the honest limit of the one-file design and far above a mid-size app (500
+req/s sampling 5% is ~25 events/s); past it, run more instances with different
+projects, not a bigger one.
+**Hourly rollups were considered and NOT built**: the dashboard is fine (one
+query over 100ms, the rest under 30ms), so the read was fixed instead by driving
+from `issues` through its existing covering index (213ms -> 132ms); a new index
+that traded 31% of ingest throughput was measured and rejected.
 ## Retention, and what bounds the `issues` table
 Retention bounds raw volume by age and by per-issue cap, and now also bounds the
 issue table itself:

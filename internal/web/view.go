@@ -33,20 +33,32 @@ type OccView struct {
 	Fields []KV
 	Stack  []Frame
 	Raw    string
+	// The wire context the producer sent with the event (R2-3). Tags and
+	// runtime are safe for a share link; User, Headers and Extra are staff only.
+	Tags        []KV
+	Runtime     []KV
+	User        []KV
+	Breadcrumbs []KV
+	Headers     []KV
+	Extra       []KV
 }
 
 var jsFrameRe = regexp.MustCompile(`^(?:at\s+)?(.+?)\s*\((.+?):(\d+)(?::\d+)?\)$`)
 var jsFrameRe2 = regexp.MustCompile(`^(?:at\s+)?(.+?):(\d+)(?::\d+)?$`)
 
 // buildOccViews converts store.Occurrences rows into renderable views.
-func buildOccViews(entries []map[string]any) []OccView {
+func buildOccViews(entries []map[string]any, share bool) []OccView {
 	out := make([]OccView, 0, len(entries))
 	for _, e := range entries {
 		v := OccView{}
 		v.When, _ = e["seen_at"].(string)
 		payload, _ := e["payload"].(map[string]any)
-		if payload != nil {
-			v.Raw = prettyJSON(payload)
+		// The raw dump is where a redaction regression hides: it is the same
+		// payload the fields are drawn from, so it is redacted through the same
+		// function. A share request gets no dump at all — it would put the user
+		// block and the headers back into the page one key at a time (R2-3).
+		if payload != nil && !share {
+			v.Raw = prettyJSON(redactMap(payload))
 		}
 		switch {
 		case hasException(payload):
@@ -60,8 +72,9 @@ func buildOccViews(entries []map[string]any) []OccView {
 			fillLog(payload, &v)
 		default:
 			v.Kind = "payload"
-			v.Fields = flatten(payload, 15)
+			v.Fields = flatten(redactMap(payload), 15)
 		}
+		wireContext(payload, &v, share)
 		out = append(out, v)
 	}
 	return out
@@ -82,6 +95,111 @@ func hasKey(p map[string]any, k string) bool {
 	}
 	_, ok := p[k]
 	return ok
+}
+
+// redactedValue is what a sensitive key renders as. The value itself is never
+// echoed, not even truncated: a redaction that leaks a prefix is not one.
+const redactedValue = "[redacted]"
+
+// sensitiveKeyRe is the key set that never reaches a page. It matches the
+// whole key, case-insensitively, because `Authorization` and `authorization`
+// are the same header and `token` is the same secret.
+var sensitiveKeyRe = regexp.MustCompile(`(?i)^(authorization|cookie|set-cookie|x-api-key|x-monitor-key|token|secret|password|passwd|api_key|apikey|session)$`)
+
+// redactMap returns a copy of m whose sensitive keys are replaced, at every
+// depth. A nil map stays nil so a caller can test for presence.
+func redactMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if sensitiveKeyRe.MatchString(k) {
+			out[k] = redactedValue
+			continue
+		}
+		out[k] = redactValue(v)
+	}
+	return out
+}
+
+// redactValue walks one value: containers are rebuilt through redactMap, and a
+// scalar is returned as-is.
+func redactValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return redactMap(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = redactValue(item)
+		}
+		return out
+	}
+	return v
+}
+
+// breadcrumbLimit is how many crumbs one occurrence prints: the newest, because
+// the last twenty-five steps are what explain the crash.
+const breadcrumbLimit = 25
+
+// wireContext fills the occurrence's wire context from the stored payload.
+// share drops the three fields a client's own data must not cross the boundary:
+// the user block, the request headers and the free-form extra map.
+func wireContext(payload map[string]any, v *OccView, share bool) {
+	if payload == nil {
+		return
+	}
+	if tags, ok := payload["tags"].(map[string]any); ok {
+		v.Tags = flatten(redactMap(tags), 20)
+	}
+	if runtime, ok := payload["runtime"].(map[string]any); ok {
+		v.Runtime = flatten(redactMap(runtime), 10)
+	}
+	if share {
+		return
+	}
+	if uid, ok := payload["user_id"]; ok {
+		if s := fmtVal(uid); s != "" {
+			v.User = append(v.User, KV{K: "user_id", V: s})
+		}
+	}
+	switch u := payload["user"].(type) {
+	case map[string]any:
+		v.User = append(v.User, flatten(redactMap(u), 10)...)
+	case string:
+		if u != "" {
+			v.User = append(v.User, KV{K: "user", V: u})
+		}
+	}
+	if crumbs, ok := payload["breadcrumbs"].([]any); ok {
+		if len(crumbs) > breadcrumbLimit {
+			crumbs = crumbs[len(crumbs)-breadcrumbLimit:]
+		}
+		for _, c := range crumbs {
+			m, ok := c.(map[string]any)
+			if !ok {
+				continue
+			}
+			label := fmtVal(m["category"])
+			if label == "" {
+				label = fmtVal(m["level"])
+			}
+			if label == "" {
+				label = "event"
+			}
+			line := strings.TrimSpace(fmtVal(m["timestamp"]) + " " + fmtVal(m["message"]))
+			v.Breadcrumbs = append(v.Breadcrumbs, KV{K: label, V: truncate(line, 200)})
+		}
+	}
+	if req, ok := payload["request"].(map[string]any); ok {
+		if hdr, ok := req["headers"].(map[string]any); ok {
+			v.Headers = flatten(redactMap(hdr), 30)
+		}
+	}
+	if extra, ok := payload["extra"].(map[string]any); ok {
+		v.Extra = flatten(redactMap(extra), 20)
+	}
 }
 
 // fillSentry extracts the stored Sentry event: primary exception summary,

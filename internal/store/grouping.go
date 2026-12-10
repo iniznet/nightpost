@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -255,14 +256,24 @@ func (s *Store) RecordGroupedError(g GroupedError) (int64, error) {
 // a pointer. Counts MOVE rather than copy, because every aggregate over
 // occurrences would otherwise count the same events twice.
 func (s *Store) MergeIssue(primaryID, duplicateID int64) error {
-	if primaryID <= 0 || duplicateID <= 0 || primaryID == duplicateID {
-		return fmt.Errorf("merge issues: need two distinct issue ids")
-	}
 	tx, err := s.wdb.Begin()
 	if err != nil {
 		return fmt.Errorf("merge issues: begin: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
+
+	if err := mergeIssueTx(tx, primaryID, duplicateID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// mergeIssueTx is MergeIssue on a caller's transaction, so a merge and the audit
+// row that names it commit together (R2-3).
+func mergeIssueTx(tx *sql.Tx, primaryID, duplicateID int64) error {
+	if primaryID <= 0 || duplicateID <= 0 || primaryID == duplicateID {
+		return fmt.Errorf("merge issues: need two distinct issue ids")
+	}
 
 	var primaryProject string
 	var primaryMerged int64
@@ -296,9 +307,6 @@ func (s *Store) MergeIssue(primaryID, duplicateID int64) error {
 		if _, err := tx.Exec(step.stmt, step.args...); err != nil {
 			return fmt.Errorf("merge issues: %s: %w", step.what, err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("merge issues: commit: %w", err)
 	}
 	return nil
 }

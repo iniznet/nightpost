@@ -487,6 +487,36 @@ func migrate(db *sql.DB) error {
 		// S6: the issue timeline reads one target, newest first. Triage volume is
 		// human, so this index never touches the ingest write path.
 		{"idx_admin_actions_target", `CREATE INDEX IF NOT EXISTS idx_admin_actions_target ON admin_actions(target, created_at DESC)`},
+		// R2-3: FTS5 over the four searchable issue columns. External content
+		// keeps one copy of the text, and the triggers keep the index in step.
+		//
+		// The UPDATE trigger names its columns on purpose: occurrence ingest
+		// touches count/last_seen_at on the conflict branch, so a bare UPDATE
+		// trigger would write to the index on every event. Naming the columns is
+		// what makes ingest cost zero FTS writes (TestScaleLatency proves it).
+		{"issues_fts", `CREATE VIRTUAL TABLE IF NOT EXISTS issues_fts USING fts5(
+	title, exception_class, fingerprint, channel,
+	content='issues', content_rowid='id')`},
+		// 'rebuild' is the idempotent backfill: an external-content FTS table
+		// cannot tell its own indexed rows from the content table's, so a
+		// rowid-diff insert would either double-index or index nothing.
+		{"issues_fts_backfill", `INSERT INTO issues_fts(issues_fts) VALUES('rebuild')`},
+		{"issues_fts_ai", `CREATE TRIGGER IF NOT EXISTS issues_fts_ai AFTER INSERT ON issues BEGIN
+	INSERT INTO issues_fts(rowid, title, exception_class, fingerprint, channel)
+	VALUES (new.id, new.title, new.exception_class, new.fingerprint, new.channel);
+END`},
+		{"issues_fts_au", `CREATE TRIGGER IF NOT EXISTS issues_fts_au AFTER UPDATE OF title, exception_class, channel ON issues BEGIN
+	INSERT INTO issues_fts(issues_fts, rowid, title, exception_class, fingerprint, channel)
+	VALUES ('delete', old.id, old.title, old.exception_class, old.fingerprint, old.channel);
+	INSERT INTO issues_fts(rowid, title, exception_class, fingerprint, channel)
+	VALUES (new.id, new.title, new.exception_class, new.fingerprint, new.channel);
+END`},
+		// A purged project deletes issue rows; without this the index would keep
+		// pointing at rowids that no longer exist.
+		{"issues_fts_ad", `CREATE TRIGGER IF NOT EXISTS issues_fts_ad AFTER DELETE ON issues BEGIN
+	INSERT INTO issues_fts(issues_fts, rowid, title, exception_class, fingerprint, channel)
+	VALUES ('delete', old.id, old.title, old.exception_class, old.fingerprint, old.channel);
+END`},
 	} {
 		if _, err := db.Exec(m.stmt); err != nil {
 			// Idempotent: only "already applied" failures may pass through.
@@ -648,6 +678,13 @@ func (s *Store) Issues(q IssueQuery) ([]Issue, error) {
 	if len(q.Projects) > 0 {
 		projectPred, projectArgs = projectInClause("project_key", q.Projects)
 	}
+	// Search: FTS5 when the query holds a usable token, LIKE when it holds only
+	// punctuation. The FTS branch is a rowid subquery over the external-content
+	// index, so the title column itself is never scanned (R2-3).
+	titlePred, titleArgs := "(? = '' OR title LIKE '%' || ? || '%')", []any{q.Q, q.Q}
+	if match, ok := ftsMatchQuery(q.Q); ok {
+		titlePred, titleArgs = "id IN (SELECT rowid FROM issues_fts WHERE issues_fts MATCH ?)", []any{match}
+	}
 	args := []any{}
 	args = append(args, projectArgs...)
 	args = append(args,
@@ -655,7 +692,9 @@ func (s *Store) Issues(q IssueQuery) ([]Issue, error) {
 		q.Level, q.Level,
 		q.Env, q.Env,
 		q.Channel, q.Channel,
-		q.Q, q.Q,
+	)
+	args = append(args, titleArgs...)
+	args = append(args,
 		q.Status,
 		q.SinceFirstSeen, q.SinceFirstSeen,
 	)
@@ -677,7 +716,7 @@ func (s *Store) Issues(q IssueQuery) ([]Issue, error) {
 		  AND (? = '' OR level = ?)
 		  AND (? = '' OR environment = ?)
 		  AND (? = '' OR channel = ?)
-		  AND (? = '' OR title LIKE '%' || ? || '%')
+		  AND `+titlePred+`
 		  AND (CASE ? WHEN 'open' THEN resolved = 0 WHEN 'resolved' THEN resolved = 1 ELSE 1 END)
 		  AND archived_at = 0 AND (? <= 0 OR first_seen_at >= ?)
 		  AND merged_into = 0

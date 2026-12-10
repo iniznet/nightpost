@@ -9,12 +9,69 @@ existing `admin_actions` ledger, so there is no second audit table to keep in sy
 graph LR
   A[issue page] -->|assign| B[issues.assignee_user_id]
   A -->|resolve or reopen| C[issues.resolved]
+  A -->|mute| G[issues.ignored_until]
+  A -->|merge or unmerge| H[issues.merged_into]
   A -->|note| D[admin_actions target=issue:id]
   C --> D
   B --> D
+  G --> D
+  H --> D
   D --> E[timeline]
   D --> F[weekly digest: resolved this week]
+  L[/errors list] -->|bulk: resolve, reopen, ignore, assign| D
 ```
+
+## Muting
+
+- `POST /issues/{id}/ignore` takes `preset` = `1h`, `24h`, `7d` or `off`, plus an
+  optional reason (≤ 2000 characters). The stamp and the `issue.ignore` row commit in one
+  transaction (`SetIssueIgnoredWithAudit`).
+- A mute is a READ filter. Ingest keeps counting: a muted defect that keeps firing is visible
+  again the moment the window lapses, with its count intact.
+- `off` unmutes; an unrecognised preset answers `400` rather than silently unmuting.
+
+## Merging
+
+- `POST /issues/{id}/merge` takes `duplicate_id` and folds that issue into the one in the
+  path. Occurrences move, the primary's window widens, the duplicate keeps a pointer and is
+  collapsed out of every list.
+- **BOTH ends must sit in the caller's scope AND in one org.** A cross-org pair answers `404`
+  and mutates nothing: the occurrence move is a tenant boundary, not a UI convenience.
+- The store still refuses a pair from two different projects, so a merge inside a multi-service
+  org needs the issues to share a project.
+- `POST /issues/{id}/unmerge` clears the pointer and records `issue.unmerge`. The occurrences
+  that moved stay with the primary: they cannot be told apart afterwards, and a wrong split would
+  corrupt both windows.
+
+## Bulk triage
+
+- `/errors` renders a checkbox per row and one bar (resolve, reopen, ignore 24h, assign) inside
+  a single form. A `viewer` — and every share request — renders no form at all.
+- `POST /issues/bulk` **resolves every submitted id before the first write.** One unknown or
+  foreign id answers `404` and changes zero rows, so a mixed selection cannot half-apply.
+- The whole submission is one transaction with one `admin_actions` row per issue
+  (`BulkTriage`). A repeat checkbox is deduplicated, and the cap is 100 ids.
+
+## Wire context
+
+- `/issues/{id}` renders the context the producer sent: `tags`, `runtime`, the `user` block
+  (with the JS `user_id`), up to 25 breadcrumbs, sanitized `request.headers` and `extra`.
+- **Sensitive keys are `[redacted]` everywhere**, at any depth: `authorization`, `cookie`,
+  `set-cookie`, `x-api-key`, `x-monitor-key`, `token`, `secret`, `password`, `passwd`,
+  `api_key`, `apikey`, `session`. The raw payload dump is redacted through the same function.
+- `/share/{token}/issues/{id}` keeps `tags` and `runtime` and drops everything else: no
+  `user`, no headers, no `extra`, and no raw dump to put them back.
+
+## Search
+
+- `issues_fts` is an external-content FTS5 table over `title`, `exception_class`,
+  `fingerprint` and `channel`; the index is rebuilt at boot.
+- It syncs on `INSERT` and on `UPDATE OF title, exception_class, channel` only. Occurrence
+  ingest bumps `count` and `last_seen_at`, so it writes nothing to the index —
+  `TestScaleLatency` is the gate.
+- A search is tokenised and quoted, then run as prefix queries, so `:`, `"`, `*`, `-`, `(`
+  and a bare `OR` are text instead of syntax. A query with no letters or digits falls back to
+  the LIKE branch rather than erroring.
 
 ## Assignee rules
 
@@ -63,6 +120,13 @@ they wrote. The digest follows the same rule.
 | `403` on triage | The caller is a `viewer` | Ask an owner or admin |
 | `404` on triage | The issue is outside the caller's org | No existence is confirmed across tenants |
 | `500` on resolve/assign | The audit insert failed, so the transaction rolled back | Nothing changed; retry once the database is writable |
+| `400` on mute | The preset is not `1h`, `24h`, `7d` or `off` | Pick one from the form |
+| A muted issue is still on the list | `?status=all` or the window lapsed | Check `ignored_until`; a mute is a read filter |
+| `404` on merge | One of the two issues is outside the caller's org | Both ends must be in one org |
+| `400` on merge | The two issues belong to different projects | Merge inside one project |
+| A bulk submission changed nothing | One id was foreign, so the whole batch aborted | Re-select; the answer is `404`, never a partial write |
+| `[redacted]` where a header should be | The key is in the sensitive set | Working as designed |
+| Search finds nothing for an exact phrase | Tokens are prefix-matched, not phrase-matched | Search a word, not a sentence |
 
 ## Operations
 
