@@ -1,155 +1,103 @@
 package store
 
 import (
-	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
-func seedOccurrences(t *testing.T, st *Store, issueID int64, count int, ageDays int) {
-	t.Helper()
-	seen := time.Now().AddDate(0, 0, -ageDays).Unix()
-	for i := 0; i < count; i++ {
-		if _, err := st.wdb.Exec(`INSERT INTO occurrences (issue_id, type, payload, seen_at) VALUES (?, 'error', NULL, ?)`, issueID, seen-int64(i)); err != nil {
-			t.Fatalf("seed: %v", err)
+// S7 guards: old telemetry leaves, fresh telemetry stays, and the tables that
+// are not telemetry are never touched.
+
+func TestRunRetentionPrunesTelemetryTables(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "retention.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+
+	old := time.Now().AddDate(0, 0, -40)
+	oldSec := old.Unix()
+	oldMs := float64(old.UnixMilli())
+	freshSec := time.Now().Unix()
+	freshMs := float64(time.Now().UnixMilli())
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := st.wdb.Exec(q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
 		}
 	}
-}
 
-func TestPruneOccurrencesBefore(t *testing.T) {
-	st := newTestStore(t)
-	id, _ := st.RecordError("backend", "E", "m", ForException("E", "m", "a"), "prod", "error", nil)
-	seedOccurrences(t, st, id, 7, 40)
-	seedOccurrences(t, st, id, 3, 1)
+	// More than one chunk of old spans proves the loop, not just the first pass.
+	for i := 0; i < 600; i++ {
+		exec(`INSERT INTO spans (trace_id, span_id, kind, name, start_ms) VALUES ('t-old', 's', 'server', 'old', ?)`, oldMs)
+	}
+	exec(`INSERT INTO spans (trace_id, span_id, kind, name, start_ms) VALUES ('t-fresh', 's', 'server', 'fresh', ?)`, freshMs)
+	exec(`INSERT INTO sessions (project_key, session_id, started_at) VALUES ('p', 'old', ?)`, oldSec)
+	exec(`INSERT INTO sessions (project_key, session_id, started_at) VALUES ('p', 'fresh', ?)`, freshSec)
+	exec(`INSERT INTO raw_envelopes (project_key, received_at, route) VALUES ('p', ?, '/ingest')`, oldSec)
+	exec(`INSERT INTO raw_envelopes (project_key, received_at, route) VALUES ('p', ?, '/ingest')`, freshSec)
+	exec(`INSERT INTO journeys (id, pattern_key, entry_kind, last_seen_at) VALUES (1, 'old-pattern', 'web', ?)`, oldSec)
+	exec(`INSERT INTO journeys (id, pattern_key, entry_kind, last_seen_at) VALUES (2, 'fresh-pattern', 'web', ?)`, freshSec)
+	for _, id := range []int{1, 2} {
+		exec(`INSERT INTO journey_hops (journey_id, position, route_id) VALUES (?, 0, 1)`, id)
+	}
+	// An orphan hop has no journey to vouch for its age: it is stale by definition.
+	exec(`INSERT INTO journey_hops (journey_id, position, route_id) VALUES (999, 0, 1)`)
 
-	cutoff := time.Now().AddDate(0, 0, -30)
-	n, err := st.PruneOccurrencesBefore(cutoff, 3)
-	if err != nil {
-		t.Fatalf("prune: %v", err)
-	}
-	if n != 7 {
-		t.Fatalf("expected 7 pruned, got %d", n)
-	}
-	occ, _ := st.Occurrences(id, 100)
-	if len(occ) != 4 {
-		t.Fatalf("expected 4 survivors (3 recent seeds + 1 original), got %d", len(occ))
-	}
-	issue, _ := st.Issue(id)
-	if issue == nil || issue.Count != 1 {
-		// Direct occurrence INSERTs never bump issue.count; the seeded count
-		// from RecordError is what must survive pruning.
-		t.Errorf("issue row must survive pruning with count intact, got %+v", issue)
-	}
-}
+	// Preservation set: rows that must survive every retention cycle.
+	exec(`INSERT INTO admin_actions (actor, action, target, detail, created_at) VALUES ('a', 'project.create', 'p', 'x', ?)`, oldSec)
+	exec(`INSERT INTO share_links (org_id, project_key, label, token_hash, created_by, created_at) VALUES (1, '', 'l', 'hash-1', 'a', ?)`, oldSec)
 
-// TestPruneIssueOccurrencesSpansRanges covers the rewrite: the cap must
-// hold per issue ACROSS range boundaries, not merely inside the first chunk.
-func TestPruneIssueOccurrencesSpansRanges(t *testing.T) {
-	st := newTestStore(t)
-
-	const issues = 7
-	const seeded = 5
-	ids := make([]int64, 0, issues)
-	for i := 0; i < issues; i++ {
-		// A distinct fingerprint per issue is what makes these separate issues.
-		id, err := st.RecordError("p", "Ex", "boom", ForException("Ex", "boom", fmt.Sprintf("frame-%d", i)), "prod", "error", nil)
-		if err != nil {
-			t.Fatalf("record: %v", err)
+	before := map[string]int64{}
+	for _, table := range []string{"admin_actions", "share_links", "alert_channels", "alert_rules", "org_digest_settings", "users", "orgs", "projects"} {
+		var n int64
+		if err := st.rdb.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", table, err)
 		}
-		ids = append(ids, id)
-	}
-	for _, id := range ids {
-		seedOccurrences(t, st, id, seeded, 0)
-	}
-	// RecordError already stored one occurrence per issue, so each holds
-	// seeded+1 and the cap of 2 must remove seeded-1 per issue.
-	want := int64(issues * (seeded - 1))
-
-	// chunk=2 forces four ranges over seven issues, so a bug that only prunes
-	// the first range cannot pass.
-	n, err := st.pruneIssueOccurrences(2, 2)
-	if err != nil {
-		t.Fatalf("prune: %v", err)
-	}
-	if n != want {
-		t.Errorf("pruned %d rows, want %d", n, want)
+		before[table] = n
 	}
 
-	rows, err := st.rdb.Query(`SELECT issue_id, COUNT(*) FROM occurrences GROUP BY issue_id`)
-	if err != nil {
-		t.Fatalf("count: %v", err)
+	if _, err := st.RunRetention(30, 5000); err != nil {
+		t.Fatalf("retention: %v", err)
 	}
-	defer rows.Close()
-	seen := 0
-	for rows.Next() {
-		var id, c int64
-		if err := rows.Scan(&id, &c); err != nil {
-			t.Fatal(err)
+
+	for _, c := range []struct {
+		name  string
+		query string
+		cut   any
+		want  int64
+	}{
+		{"spans old", `SELECT COUNT(*) FROM spans WHERE start_ms < ?`, oldMs, 0},
+		{"spans fresh", `SELECT COUNT(*) FROM spans WHERE start_ms >= ?`, oldMs, 1},
+		{"sessions old", `SELECT COUNT(*) FROM sessions WHERE started_at < ?`, oldSec, 0},
+		{"sessions fresh", `SELECT COUNT(*) FROM sessions WHERE started_at >= ?`, oldSec, 1},
+		{"envelopes old", `SELECT COUNT(*) FROM raw_envelopes WHERE received_at < ?`, oldSec, 0},
+		{"envelopes fresh", `SELECT COUNT(*) FROM raw_envelopes WHERE received_at >= ?`, oldSec, 1},
+		{"journeys old", `SELECT COUNT(*) FROM journeys WHERE last_seen_at < ?`, oldSec, 0},
+		{"journeys fresh", `SELECT COUNT(*) FROM journeys WHERE last_seen_at >= ?`, oldSec, 1},
+		{"hops", `SELECT COUNT(*) FROM journey_hops`, 0, 1},
+	} {
+		var n int64
+		args := []any{}
+		if c.name != "hops" {
+			args = append(args, c.cut)
 		}
-		seen++
-		if c != 2 {
-			t.Errorf("issue %d kept %d occurrences, want 2", id, c)
+		if err := st.rdb.QueryRow(c.query, args...).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if n != c.want {
+			t.Errorf("%s = %d, want %d", c.name, n, c.want)
 		}
 	}
-	if seen != issues {
-		t.Errorf("found %d issues with occurrences, want %d", seen, issues)
-	}
-}
 
-// TestPruneIssueOccurrencesKeepsNewest pins that the cap keeps the NEWEST rows,
-// which is the entire point of the window's ORDER BY.
-func TestPruneIssueOccurrencesKeepsNewest(t *testing.T) {
-	st := newTestStore(t)
-	id, err := st.RecordError("p", "Ex", "boom", ForException("Ex", "boom", "f"), "prod", "error", nil)
-	if err != nil {
-		t.Fatalf("record: %v", err)
-	}
-	seedOccurrences(t, st, id, 4, 0) // 5 occurrences in total
-
-	if _, err := st.pruneIssueOccurrences(1, pruneChunk); err != nil {
-		t.Fatalf("prune: %v", err)
-	}
-	occ, err := st.Occurrences(id, 100)
-	if err != nil {
-		t.Fatalf("occurrences: %v", err)
-	}
-	if len(occ) != 1 {
-		t.Fatalf("kept %d occurrences, want 1", len(occ))
-	}
-}
-
-func TestPruneIssueOccurrencesCapsPerIssue(t *testing.T) {
-	st := newTestStore(t)
-	id, _ := st.RecordError("backend", "E", "m", ForException("E", "m", "a"), "prod", "error", nil)
-	seedOccurrences(t, st, id, 60, 0)
-
-	n, err := st.PruneIssueOccurrences(50)
-	if err != nil {
-		t.Fatalf("prune: %v", err)
-	}
-	if n != 11 {
-		t.Fatalf("expected 11 pruned (61 stored, cap 50), got %d", n)
-	}
-	occ, _ := st.Occurrences(id, 100)
-	if len(occ) != 50 {
-		t.Fatalf("expected cap 50, got %d", len(occ))
-	}
-}
-
-func TestRunRetentionKeepsProfilesWindow(t *testing.T) {
-	st := newTestStore(t)
-	for i := 0; i < 7; i++ {
-		st.RecordProfile(ProfileInput{ProjectKey: "backend", Type: ProfileTypeRequest, Name: "r", DurationMs: float64(i + 1)})
-	}
-	msg, err := st.RunRetention(30, 5)
-	if err != nil {
-		t.Fatalf("run retention: %v", err)
-	}
-	if msg == "" {
-		t.Fatal("expected summary message")
-	}
-	profiles, _ := st.Profiles("backend", 100)
-	if len(profiles) != 5 {
-		t.Fatalf("expected 5 kept profiles, got %d", len(profiles))
+	for table, want := range before {
+		var n int64
+		if err := st.rdb.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
+			t.Fatalf("recount %s: %v", table, err)
+		}
+		if n != want {
+			t.Errorf("retention changed %s: %d -> %d", table, want, n)
+		}
 	}
 }

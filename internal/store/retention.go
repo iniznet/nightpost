@@ -190,6 +190,25 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if _, err := s.PruneDigestRuns(ISOWeekKey(time.Now()), time.Now().AddDate(0, 0, -days).Unix(), 200); err != nil {
 		return "", err
 	}
+	// S7: the five tables nothing pruned. Same window, same 500-row chunks, and
+	// before the checkpoint so the freed pages travel with it.
+	rundown := time.Now().AddDate(0, 0, -days)
+	nSpans, err := s.PruneSpansBefore(rundown, pruneChunk)
+	if err != nil {
+		return "", err
+	}
+	nSessions, err := s.PruneSessionsBefore(rundown, pruneChunk)
+	if err != nil {
+		return "", err
+	}
+	nEnvelopes, err := s.PruneRawEnvelopesBefore(rundown, pruneChunk)
+	if err != nil {
+		return "", err
+	}
+	nJourneys, nHops, err := s.PruneJourneysBefore(rundown, pruneChunk)
+	if err != nil {
+		return "", err
+	}
 	// Archiving runs AFTER the prunes, so an issue whose occurrences this cycle
 	// just removed becomes eligible in the same pass.
 	n4, err := s.ArchiveStaleIssues(days)
@@ -199,5 +218,5 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	if rows, err := s.wdb.Query(`PRAGMA wal_checkpoint(TRUNCATE)`); err == nil {
 		rows.Close()
 	}
-	return fmt.Sprintf("retention: pruned %d old + %d over-cap occurrences + %d alerts, archived %d stale issues, profiles kept <= %d per project", n1, n2, n3, n4, keepProfiles), nil
+	return fmt.Sprintf("retention: pruned %d old + %d over-cap occurrences + %d alerts, %d spans, %d sessions, %d envelopes, %d journeys + %d hops, archived %d stale issues, profiles kept <= %d per project", n1, n2, n3, nSpans, nSessions, nEnvelopes, nJourneys, nHops, n4, keepProfiles), nil
 }
