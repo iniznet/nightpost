@@ -29,6 +29,29 @@
   {{end}}
   {{if eq .Issue.Type "log"}}<a class="faint" href="{{tl .Toolbar "/errors" "tab" "logs" "channel" .Issue.Channel}}">Other logs on this channel →</a>{{end}}
 </div>
+{{if and .CanTriage (eq .Issue.Type "error")}}
+<h2>Silence or fold</h2>
+<p class="faint">A muted issue keeps counting; the mute only hides it from the list until the window passes. A merge moves the duplicate's occurrences into this issue and leaves a pointer behind, so both windows stay honest.</p>
+<div class="actions">
+  <form class="inline" method="post" action="/issues/{{.Issue.ID}}/ignore">
+    <select name="preset" aria-label="Mute window">
+      <option value="1h">mute 1h</option>
+      <option value="24h" selected>mute 24h</option>
+      <option value="7d">mute 7d</option>
+      <option value="off">unmute</option>
+    </select>
+    <input type="text" name="reason" maxlength="2000" placeholder="why (optional)" aria-label="Mute reason">
+    <button>Apply mute</button>
+  </form>
+  <form class="inline" method="post" action="/issues/{{.Issue.ID}}/merge">
+    <input type="number" name="duplicate_id" min="1" placeholder="issue id" aria-label="Duplicate issue id" required>
+    <button type="submit">Merge that issue into this one</button>
+  </form>
+  <form class="inline" method="post" action="/issues/{{.Issue.ID}}/unmerge">
+    <button type="submit">Unmerge</button>
+  </form>
+</div>
+{{end}}
 {{if not .ShareMode}}
 <h2>Accountability</h2>
 <p class="meta">
@@ -76,6 +99,12 @@
   <summary><span class="mono dim">{{.When}}</span><span class="badge">{{.Kind}}</span>{{if .Title}}<span class="occ-title">{{.Title}}</span>{{end}}</summary>
   <div class="body">
     {{if .Fields}}<div class="kv">{{range .Fields}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
+    {{if .Tags}}<div class="kv"><span class="faint">tags</span>{{range .Tags}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
+    {{if .Runtime}}<div class="kv"><span class="faint">runtime</span>{{range .Runtime}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
+    {{if .User}}<div class="kv"><span class="faint">user</span>{{range .User}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
+    {{if .Breadcrumbs}}<div class="kv"><span class="faint">breadcrumbs</span>{{range .Breadcrumbs}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
+    {{if .Headers}}<div class="kv"><span class="faint">request headers</span>{{range .Headers}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
+    {{if .Extra}}<div class="kv"><span class="faint">extra</span>{{range .Extra}}<span class="k">{{.K}}</span><span class="v">{{.V}}</span>{{end}}</div>{{end}}
     {{if .Stack}}<div class="stack">{{range .Stack}}<div class="frame"><span class="fn">{{if .Func}}{{.Func}}{{else}}?{{end}}</span><span class="loc">{{if .File}}{{.File}}:{{.Line}}{{else}}—{{end}}</span></div>{{end}}</div>{{end}}
     {{if .Raw}}<details><summary class="raw-toggle">raw payload</summary><pre>{{.Raw}}</pre></details>{{end}}
   </div>

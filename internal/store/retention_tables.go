@@ -6,7 +6,9 @@ import (
 )
 
 // S7: bounded retention for the tables nothing pruned. Every delete is a
-// 500-row chunk, because the single WAL writer is shared with ingest.
+// 500-row chunk, because the single WAL writer is shared with ingest. The chunk
+// size is `pruneChunk` for every table: a per-call `chunk` parameter was passed
+// five times and read zero times, so it is gone (R2-3).
 
 func pruneChunks(s *Store, table, where string, args ...any) (int64, error) {
 	var total int64
@@ -30,7 +32,7 @@ func pruneChunks(s *Store, table, where string, args ...any) (int64, error) {
 
 // PruneSpansBefore deletes trace spans older than cutoff. spans.start_ms is
 // epoch milliseconds, not seconds.
-func (s *Store) PruneSpansBefore(cutoff time.Time, chunk int) (int64, error) {
+func (s *Store) PruneSpansBefore(cutoff time.Time) (int64, error) {
 	return pruneChunks(s, "spans", "start_ms < ?", float64(cutoff.UnixMilli()))
 }
 
@@ -45,17 +47,17 @@ const auditFloorDays = 365
 // PruneAdminActionsBefore deletes audit rows older than cutoff, in the shared
 // pruneChunk-sized statements. It walks idx_admin_actions(created_at DESC), so
 // the range is already indexed and no new index is needed.
-func (s *Store) PruneAdminActionsBefore(cutoff time.Time, chunk int) (int64, error) {
+func (s *Store) PruneAdminActionsBefore(cutoff time.Time) (int64, error) {
 	return pruneChunks(s, "admin_actions", "created_at < ?", cutoff.Unix())
 }
 
 // PruneSessionsBefore deletes reader sessions that started before cutoff.
-func (s *Store) PruneSessionsBefore(cutoff time.Time, chunk int) (int64, error) {
+func (s *Store) PruneSessionsBefore(cutoff time.Time) (int64, error) {
 	return pruneChunks(s, "sessions", "started_at < ?", cutoff.Unix())
 }
 
 // PruneRawEnvelopesBefore deletes stored ingest envelopes older than cutoff.
-func (s *Store) PruneRawEnvelopesBefore(cutoff time.Time, chunk int) (int64, error) {
+func (s *Store) PruneRawEnvelopesBefore(cutoff time.Time) (int64, error) {
 	return pruneChunks(s, "raw_envelopes", "received_at < ?", cutoff.Unix())
 }
 
@@ -63,7 +65,7 @@ func (s *Store) PruneRawEnvelopesBefore(cutoff time.Time, chunk int) (int64, err
 // then sweeps hops whose journey is gone. Hops carry no timestamp of their own,
 // so the journey's last_seen_at decides; an orphan is always stale by
 // definition.
-func (s *Store) PruneJourneysBefore(cutoff time.Time, chunk int) (journeys, hops int64, err error) {
+func (s *Store) PruneJourneysBefore(cutoff time.Time) (journeys, hops int64, err error) {
 	journeys, err = pruneChunks(s, "journeys", "last_seen_at < ?", cutoff.Unix())
 	if err != nil {
 		return 0, 0, err

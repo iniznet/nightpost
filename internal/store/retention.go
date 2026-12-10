@@ -199,23 +199,23 @@ func (s *Store) RunRetention(days int, keepProfiles int) (string, error) {
 	// S7: the five tables nothing pruned. Same window, same 500-row chunks, and
 	// before the checkpoint so the freed pages travel with it.
 	rundown := time.Now().AddDate(0, 0, -days)
-	nSpans, err := s.PruneSpansBefore(rundown, pruneChunk)
+	nSpans, err := s.PruneSpansBefore(rundown)
 	if err != nil {
 		return "", err
 	}
-	nSessions, err := s.PruneSessionsBefore(rundown, pruneChunk)
+	nSessions, err := s.PruneSessionsBefore(rundown)
 	if err != nil {
 		return "", err
 	}
-	nEnvelopes, err := s.PruneRawEnvelopesBefore(rundown, pruneChunk)
+	nEnvelopes, err := s.PruneRawEnvelopesBefore(rundown)
 	if err != nil {
 		return "", err
 	}
-	nJourneys, nHops, err := s.PruneJourneysBefore(rundown, pruneChunk)
+	nJourneys, nHops, err := s.PruneJourneysBefore(rundown)
 	if err != nil {
 		return "", err
 	}
-	nAudit, err := s.PruneAdminActionsBefore(time.Now().AddDate(0, 0, -auditDays), pruneChunk)
+	nAudit, err := s.PruneAdminActionsBefore(time.Now().AddDate(0, 0, -auditDays))
 	if err != nil {
 		return "", err
 	}
