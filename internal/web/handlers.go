@@ -1087,7 +1087,7 @@ func (s *server) handleErrors(w http.ResponseWriter, r *http.Request) {
 // pseudo-issues out of the default stream (they live on the Logs tab); an
 // explicit `?type=` request restores them.
 func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.scopedToolbar(w, r)
+	t, ok := s.scopedToolbarMulti(w, r)
 	if !ok {
 		return
 	}
@@ -1114,7 +1114,7 @@ func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	var newSince *store.ReleaseMark
 	if f.NewSince == "release" {
-		newSince, _ = s.st.LatestRelease(t.Project, t.Env)
+		newSince, _ = latestRelease(s.st, t)
 	}
 	query := store.IssueQuery{
 		Project: t.Project, Type: f.Type, Level: f.Level, Env: t.Env, Q: f.Q,
@@ -1124,6 +1124,9 @@ func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
 		BeforeCount: parseID(q.Get("beforecount")),
 		Limit:       50,
 	}
+	if t.AllProjects {
+		query.Projects = t.Projects
+	}
 	if newSince != nil {
 		query.SinceFirstSeen = newSince.At.Unix()
 	}
@@ -1132,7 +1135,7 @@ func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	spark, _ := s.st.IssueSparklines(t.Project, t.Hours())
+	spark, _ := issueSparklines(s.st, t, t.Hours())
 	shown := issues
 	if f.Q == "" {
 		shown = collapseNotFound(issues)
@@ -1151,7 +1154,7 @@ func (s *server) handleIssues(w http.ResponseWriter, r *http.Request) {
 	// hardcoded four. A notice, critical or deprecated level reaches this table
 	// through the exception path too, and a level the form does not offer cannot
 	// be filtered (iniznet/fenrirealm-tracker#526).
-	levels, _ := s.st.Levels(t.Project, f.Type)
+	levels, _ := issueLevels(s.st, t, f.Type)
 	data["Levels"] = levelOptions(levels, f.Level)
 	ids := make([]int64, 0, len(shown))
 	for _, is := range shown {
@@ -1251,7 +1254,7 @@ func (s *server) handleIssueDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.scopedToolbar(w, r)
+	t, ok := s.scopedToolbarMulti(w, r)
 	if !ok {
 		return
 	}
@@ -1264,17 +1267,21 @@ func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		Status:  "all",
 		Type:    "log",
 	}
-	logs, err := s.st.Issues(store.IssueQuery{
+	logQuery := store.IssueQuery{
 		Project: t.Project, Type: "log", Level: f.Level, Env: t.Env, Channel: f.Channel, Q: f.Q,
 		Status:   "all",
 		BeforeID: parseID(q.Get("before")),
 		Limit:    50,
-	})
+	}
+	if t.AllProjects {
+		logQuery.Projects = t.Projects
+	}
+	logs, err := s.st.Issues(logQuery)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	levels, _ := s.st.LogLevels(t.Project)
+	levels, _ := issueLogLevels(s.st, t)
 	page := PageErrors
 	if r.URL.Path == "/logs" || r.URL.Query().Get("tab") == "logs" {
 		page = PageLogs

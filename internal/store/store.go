@@ -614,6 +614,10 @@ func (s *Store) insertOccurrence(issueID int64, kind string, payload any, now in
 // matching keyset cursor for "older than" pagination.
 type IssueQuery struct {
 	Project, Type, Level, Env, Channel, Status, Q string
+	// Projects selects several projects at once and takes precedence over
+	// Project. It is how a multi-project screen asks one keyset cursor for a
+	// merged list; an empty value keeps the single-project path unchanged.
+	Projects []string
 	SinceFirstSeen                                int64
 	Sort                                          string
 	BeforeID                                      int64
@@ -638,8 +642,15 @@ func (s *Store) Issues(q IssueQuery) ([]Issue, error) {
 		order = `ORDER BY count DESC, id DESC`
 		cursorArgs = []any{q.BeforeCount, q.BeforeCount, q.BeforeCount, q.BeforeID}
 	}
-	args := []any{
-		q.Project, q.Project,
+	// A project set binds one parameter per key; a single project keeps the
+	// legacy predicate so its index plan and latency do not move (#33).
+	projectPred, projectArgs := "(? = '' OR project_key = ?)", []any{q.Project, q.Project}
+	if len(q.Projects) > 0 {
+		projectPred, projectArgs = projectInClause("project_key", q.Projects)
+	}
+	args := []any{}
+	args = append(args, projectArgs...)
+	args = append(args,
 		q.Type, q.Type,
 		q.Level, q.Level,
 		q.Env, q.Env,
@@ -647,7 +658,7 @@ func (s *Store) Issues(q IssueQuery) ([]Issue, error) {
 		q.Q, q.Q,
 		q.Status,
 		q.SinceFirstSeen, q.SinceFirstSeen,
-	}
+	)
 	// A merged duplicate is collapsed into its primary, and an issue muted
 	// until a future stamp is filtered out while the mute holds. Both are read
 	// filters: ingest keeps counting either way.
@@ -661,7 +672,7 @@ func (s *Store) Issues(q IssueQuery) ([]Issue, error) {
 	args = append(args, limit)
 	rows, err := s.rdb.Query(`SELECT id, project_key, fingerprint, type, title, exception_class, level, environment, channel, count, first_seen_at, last_seen_at, resolved
 		FROM issues
-		WHERE (? = '' OR project_key = ?)
+		WHERE `+projectPred+`
 		  AND (? = '' OR type = ?)
 		  AND (? = '' OR level = ?)
 		  AND (? = '' OR environment = ?)

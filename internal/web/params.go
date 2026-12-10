@@ -16,7 +16,17 @@ import (
 // place.
 type toolbar struct {
 	Project string
-	Range   string
+	// Projects is the set a multi-project screen reads. It is bound to the query
+	// only when AllProjects is set, so a screen that has not migrated keeps the
+	// single-project path and an empty Project is never passed to the store.
+	Projects []string
+	// AllProjects is true when this page reads the caller's whole set: Project
+	// is empty and the query binds Projects.
+	AllProjects bool
+	// MultiProject reports that the caller's org owns more than one project and
+	// this screen can read them together, so the selector offers "all projects".
+	MultiProject bool
+	Range        string
 	Env     string
 	Org     string
 	// Share carries the token on a /share/ request and is empty everywhere

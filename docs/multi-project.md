@@ -32,7 +32,10 @@ graph TD
 - **A foreign key answers 404, not 403.** A probe must not learn whether another
   org's project exists. Both `canSeeProject` and this resolver follow that rule.
 - **Single-project orgs are byte-identical to before.** `?project=` still
-  resolves to their one key; no golden page moves.
+  resolves to their one key, and the merged helpers call today's exact store
+  function when the set holds one key; no golden page moves.
+- **A project set fails closed.** `projectInClause` compiles an empty set to
+  `1 = 0`, so a caller that loses its keys reads nothing rather than everything.
 - **`all` is an alias for the empty value.** The selector's empty option is the
   native spelling; `?project=all` is accepted so a hand-written link works.
 - **Unrestricted callers keep today's meaning.** For a superadmin an empty
@@ -41,15 +44,15 @@ graph TD
 
 ## Current state (part of #33)
 
-Multi-project orgs still resolve to their first project on every screen;
-`AllProjects` is not enabled yet. Each screen gains it in its own change, with
-its own guard, because the consumer set is wide (17 store queries across 8
-handlers) and a partial migration would leave one screen unfiltered:
+A screen opts into the project set by calling `scopedToolbarMulti` instead of
+`scopedToolbar`; every other screen keeps the single-project path, because a
+query that receives an empty project reads every tenant. Each screen gains the
+set in its own change with its own guard:
 
 | Slice | Screens | Store work |
 |---|---|---|
-| 2a-1 (this one) | none — resolver only | zero-project seal, `all` alias, 404 |
-| 2a-2 | `/errors`, `/issues`, `/logs` | `IssueQuery.Projects` (keyset) |
+| 2a-1 | none — resolver only | zero-project seal, `all` alias, 404 |
+| 2a-2 **done** | `/errors`, `/issues`, `/logs` | `IssueQuery.Projects` (one keyset over `project_key IN (?,…)`), `LevelsForProjects`, `LogLevelsForProjects`, `IssueSparklinesForProjects`, `LatestReleaseForProjects` |
 | 2a-3 | `/` | dashboard summaries + four leaderboards |
 | 2a-4 | `/queries`, `/jobs`, `/releases` | leaderboards via `projectFilter()` |
 | 2a-5 | `/performance`, `/performance/routes` | `RouteIndex`, journeys, percentiles |
@@ -60,6 +63,8 @@ handlers) and a partial migration would leave one screen unfiltered:
 | Symptom | Cause | Answer |
 |---|---|---|
 | A page shows rows with no project chip | a new handler skipped `scopedToolbar` | add the guard test row and use the resolver |
+| A merged list shows only the first project | handler still calls `scopedToolbar` | switch it to `scopedToolbarMulti` |
+| `/errors` repeats a row on page 2 | the cursor was built per project instead of over the set | bind `IssueQuery.Projects` once |
 | An org sees nothing but owns a project | key missing from `projectsByOrg` | check `AssignProjectToOrg` |
 | `?project=all` shows one project | expected until that screen's slice lands | see the table above |
 | A zero-project org gets 500 | resolver bypassed on that route | route it through `scopeToolbar` |
