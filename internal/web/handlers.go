@@ -891,6 +891,18 @@ func Register(mux *http.ServeMux, st *store.Store, gate *ingest.KeyGate, auth *A
 	page.HandleFunc("POST /keys/rotate", s.handleKeyRotate)
 	page.HandleFunc("POST /keys/revoke", s.handleKeyRevoke)
 	page.HandleFunc("POST /keys/origin", s.handleKeyOrigin)
+
+	// S4: client share links are managed from the Organisations page.
+	page.HandleFunc("POST /orgs/shares/create", s.handleShareCreate)
+	page.HandleFunc("POST /orgs/shares/revoke", s.handleShareRevoke)
+
+	// The share surface is mounted OUTSIDE auth.Gate: a token is a capability,
+	// not a session, and no cookie is ever created for one. The middleware
+	// builds the read-only scope and every listed route is the signed-in
+	// handler, so tenancy guards cannot drift.
+	shareMux := http.NewServeMux()
+	s.registerShareRoutes(shareMux)
+	mux.Handle(sharePrefix, s.shareHandler(shareMux))
 }
 
 // baseData builds the shared layout context for the pre-auth pages
@@ -968,6 +980,18 @@ func (s *server) baseData(r *http.Request, t toolbar, page Page) map[string]any 
 		"IsSuperadmin":  sc.unrestricted(),
 		"CanConfigure":  sc.unrestricted() || sc.canWriteAny(),
 		"CanManageOrgs": sc.ownsAnyOrg(),
+	}
+
+	// S4: a share request renders the same pages with a read-only banner and
+	// every link under /share/{token}.
+	if sc != nil && sc.shareToken != "" {
+		data["Share"] = true
+		data["ShareToken"] = sc.shareToken
+		data["ShareProject"] = t.Project
+		if len(sc.Orgs) == 1 {
+			data["ShareOrg"] = sc.Orgs[0].Name
+		}
+		data["Path"] = sharePath(sc.shareToken, r.URL.Path)
 	}
 	if s.health.configured() {
 		data["Health"] = s.health.Snapshot()
@@ -2012,6 +2036,16 @@ func (s *server) renderOrgs(w http.ResponseWriter, r *http.Request, extra map[st
 	data["ProjectRows"] = projects
 	data["ProjectOrg"] = assign
 	data["DefaultOrgID"] = store.DefaultOrgID
+	// S4: the active org's share links. Metadata only: the token is shown once at
+	// creation and never stored in the page.
+	if orgID := s.orgID(t); orgID > 0 {
+		if links, lerr := s.st.ListShareLinks(orgID); lerr == nil {
+			data["ShareLinks"] = links
+		}
+		if keys, kerr := s.st.ProjectsInOrg(orgID); kerr == nil {
+			data["ShareProjects"] = keys
+		}
+	}
 	// The danger zone: what a purge has done so far, and who asked for it.
 	if states, err := s.st.PurgeStates(); err == nil {
 		data["Purges"] = states

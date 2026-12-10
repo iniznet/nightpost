@@ -191,7 +191,7 @@ routes stay unauthenticated-by-design and are gated by per-project ingest keys.
 Multi-tenancy (org → project hierarchy) and public-ingress hardening
 (per-project CORS, auto-provision throttling) are part of this server. Never serve
 . Never serve the dashboard over plain HTTP at a
-public ingress without TLS.
+public ingress without TLS. Read-only client shares live at `/share/{token}`; scope, revocation and the excluded surfaces are in [docs/share-links.md](docs/share-links.md).
 ## Out of scope (deliberate)
 - No APM rewrite, no external SaaS dependencies.
 - No runtime JavaScript in the UI (server-rendered HTML + inline CSS only).

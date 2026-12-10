@@ -24,6 +24,10 @@ type AccessScope struct {
 
 	projects      map[string]bool
 	projectsByOrg map[int64][]string
+
+	// shareToken is set only on a /share/ request. It puts every link and the
+	// header into share shape (S4).
+	shareToken string
 }
 
 // newAccessScope loads a user's orgs and, through them, the project keys the
@@ -253,7 +257,13 @@ func (s *server) scopeToolbar(w http.ResponseWriter, r *http.Request, t toolbar)
 
 // scopedToolbar parses and resolves the page context in one call.
 func (s *server) scopedToolbar(w http.ResponseWriter, r *http.Request) (toolbar, bool) {
-	return s.scopeToolbar(w, r, parseToolbar(r.URL.Query()))
+	t, ok := s.scopeToolbar(w, r, parseToolbar(r.URL.Query()))
+	if ok {
+		if sc := accessScope(r); sc != nil {
+			t.Share = sc.shareToken
+		}
+	}
+	return t, ok
 }
 
 // scopedPerf is the same contract for the performance filter bar.
@@ -262,6 +272,9 @@ func (s *server) scopedPerf(w http.ResponseWriter, r *http.Request) (perfFilter,
 	t, ok := s.scopeToolbar(w, r, f.toolbar)
 	if !ok {
 		return f, false
+	}
+	if sc := accessScope(r); sc != nil {
+		t.Share = sc.shareToken
 	}
 	f.toolbar = t
 	return f, true
