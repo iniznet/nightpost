@@ -19,6 +19,10 @@ type toolbar struct {
 	Range   string
 	Env     string
 	Org     string
+	// Share carries the token on a /share/ request and is empty everywhere
+	// else. It is never read from a query value: the middleware sets it from
+	// the scope, so a caller cannot hand themselves a different token (S4).
+	Share string
 }
 
 // rangeSpec is one time-range option: the URL key, its short label and the
@@ -99,6 +103,11 @@ func (t toolbar) Values() url.Values {
 // Link builds a root-relative URL carrying the toolbar plus extra params
 // (given as alternating key/value pairs). Extra values override the toolbar.
 func (t toolbar) Link(path string, extra url.Values) string {
+	base := path
+	if t.Share != "" {
+		base = sharePath(t.Share, path)
+	}
+
 	v := t.Values()
 	for k, vals := range extra {
 		v.Del(k)
@@ -107,9 +116,9 @@ func (t toolbar) Link(path string, extra url.Values) string {
 		}
 	}
 	if len(v) == 0 {
-		return path
+		return base
 	}
-	return path + "?" + v.Encode()
+	return base + "?" + v.Encode()
 }
 
 // --- performance filter bar ------------------------------------------------

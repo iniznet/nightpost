@@ -30,6 +30,45 @@
 </tbody>
 </table>
 {{else}}<p class="empty">No orgs yet. <a href="#new-org">Create the first one</a>.</p>{{end}}
+{{if .CanConfigure}}
+<h2 id="share-links">Client share links</h2>
+<p class="faint">A share link is a read-only view of the selected org. It needs no login, cannot change anything, and can be revoked at any time. The full URL is shown once, at creation.</p>
+{{if .ShareError}}<p class="form-error">{{.ShareError}}</p>{{end}}
+{{if .ShareURL}}<div class="flash"><p><b>Copy this now.</b> {{.ShareNote}}</p><p class="mono"><a href="{{.ShareURL}}">{{.ShareURL}}</a></p></div>{{end}}
+<form class="filterbar" method="post" action="/orgs/shares/create">
+  <input type="hidden" name="org" value="{{.Toolbar.Org}}">
+  <label class="label" for="sl-label">label</label>
+  <input id="sl-label" name="label" aria-label="Share link label" placeholder="Client weekly review" required>
+  <select name="project_key" aria-label="Project scope">
+    <option value="">all projects in the org</option>
+    {{range .ShareProjects}}<option value="{{.}}">{{.}}</option>{{end}}
+  </select>
+  <select name="ttl_days" aria-label="Expiry">
+    <option value="0">no expiry</option>
+    <option value="7">7 days</option>
+    <option value="30">30 days</option>
+    <option value="90">90 days</option>
+  </select>
+  <button>Create link</button>
+</form>
+{{if .ShareLinks}}
+<table>
+<thead><tr><th scope="col">Label</th><th scope="col">Scope</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col">State</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+<tbody>
+{{range .ShareLinks}}
+<tr>
+  <td>{{.Label}}</td>
+  <td class="mono dim">{{if .ProjectKey}}{{.ProjectKey}}{{else}}all projects{{end}}</td>
+  <td class="dim nowrap">{{if .ExpiresAt.IsZero}}never{{else}}{{rel .ExpiresAt}}{{end}}</td>
+  <td class="dim nowrap">{{if .LastUsedAt.IsZero}}never{{else}}{{rel .LastUsedAt}}{{end}}</td>
+  <td>{{if .Revoked}}revoked{{else if .Expired}}expired{{else}}active{{end}}</td>
+  <td>{{if .Active}}<form class="inline" method="post" action="/orgs/shares/revoke"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="org" value="{{$.Toolbar.Org}}"><button>Revoke</button></form>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No share links for this org yet.</p>{{end}}
+{{end}}
 {{if .Audit}}
 <h2>Recent destructive actions</h2>
 <p class="faint">Every request is recorded here, refused ones included — a purge with no audit line is a bug.</p>

@@ -208,6 +208,20 @@ func migrate(db *sql.DB) error {
 		{"profiles.tree", `ALTER TABLE profiles ADD COLUMN tree TEXT`},
 		{"profiles.spans", `ALTER TABLE profiles ADD COLUMN spans TEXT`},
 		{"profiles.hotspots", `ALTER TABLE profiles ADD COLUMN hotspots TEXT`},
+		// S4: scoped read-only client links. The token is never stored, only its
+		// SHA-256, so a database leak cannot mint a working URL.
+		{"share_links", `CREATE TABLE IF NOT EXISTS share_links (
+	id INTEGER PRIMARY KEY,
+	org_id INTEGER NOT NULL,
+	project_key TEXT NOT NULL DEFAULT '',
+	label TEXT NOT NULL,
+	token_hash TEXT NOT NULL UNIQUE,
+	created_by TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL DEFAULT 0,
+	expires_at INTEGER NOT NULL DEFAULT 0,
+	revoked_at INTEGER NOT NULL DEFAULT 0,
+	last_used_at INTEGER NOT NULL DEFAULT 0)`},
+		{"idx_share_links_org", `CREATE INDEX IF NOT EXISTS idx_share_links_org ON share_links(org_id, created_at)`},
 		{"projects", `CREATE TABLE IF NOT EXISTS projects (
 	key TEXT PRIMARY KEY,
 	ingest_key TEXT NOT NULL DEFAULT '',
